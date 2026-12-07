@@ -103,7 +103,7 @@ file like the daemon does. `Ctrl-C` stops it.
 ## `list` — show devices
 
 ```
-serialtap list [--config F] [--root DIR]
+serialtap list [--config F] [--root DIR] [--json]
 ```
 
 Enumerates current USB serial devices and prints:
@@ -115,7 +115,9 @@ TTY             NAME            VID:PID   BY-ID                                 
 
 The BY-PATH column is the stable device key; use it (or the name) in patterns.
 Non-USB serial ports (e.g. mainboard `ttyS*`) are not listed — serialtap only
-manages ports that have a `/dev/serial/by-path` entry.
+manages ports that have a `/dev/serial/by-path` entry. `--json` emits
+`{"devices":[{"tty","key","by_path","by_id","vid","pid","name"}]}` for
+scripts and AI agents.
 
 ## `mesh status` / `mesh keygen` / `mesh forward` — multi-PC mesh
 
@@ -145,7 +147,7 @@ section shows pending knocks with ✓/✗ buttons.
 ## `status` — daemon state
 
 ```
-serialtap status [--sock PATH]
+serialtap status [--sock PATH] [--peer NODE] [--json]
 ```
 
 Asks the running daemon (over the control socket) for live per-device state:
@@ -157,7 +159,8 @@ board-a          /dev/ttyACM0   collecting usb-Espressif_USB_JTAG_...-if00
 
 States: `collecting` | `suspended` (port yielded via `release`/PAUSED) |
 `flashing` (proxy flash in progress) | `paused` (matched by a PAUSED entry).
-Fails with a connection error if the daemon is not running.
+Fails with a connection error if the daemon is not running. `--json` emits
+`{"access","peer","devices":[...]}` (`access` is the local mesh access mode).
 
 ## `pause [RE]` / `resume [RE]` — pause list
 
@@ -328,6 +331,55 @@ Extracts every `Backtrace:` line's address frames (`pc:sp` pairs plus the
 - addr2line resolution: `--addr2line` → `$ESP_ADDR2LINE` →
   `xtensa-esp32{,s3}-elf-addr2line` / `riscv32-esp-elf-addr2line` on PATH →
   glob under `~/.espressif/tools/` (newest match)
+
+## `logs [RE]` — read archived logs
+
+```
+serialtap logs [RE] [--lines N] [--grep RE] [--files] [--json]
+               [--config F] [--root DIR]
+```
+
+Read-only access to the archive under `<root>/<device>/…`:
+
+- default: tail of each matching device's **newest** `serial-*.log` (last
+  `--lines` lines, default 100; `--grep` keeps only matching lines)
+- `--files`: list log files instead (device / channel / day / rotation suffix /
+  size / path), newest first per device
+- `RE` matches device directory names (same names as `serialtap list`)
+- `--json` emits `{"root","lines":[{device,file,text}]}` or
+  `{"root","files":[...]}` for agents/scripts
+
+Tail reads backwards from the end of the file (at most 8 MB per file), so
+multi-ten-MB logs are cheap to inspect.
+
+## `mcp` — MCP server for AI agents
+
+```
+serialtap mcp [--config F] [--root DIR] [--sock F]
+```
+
+Runs a [Model Context Protocol](https://modelcontextprotocol.io) server over
+stdio (JSON-RPC 2.0, one message per line) exposing serialtap's **read-only**
+investigation surface as tools:
+
+| Tool | What it returns |
+|---|---|
+| `serialtap_list_devices` | local USB serial devices + stable identity |
+| `serialtap_daemon_status` | daemon per-device state (optional `peer`) |
+| `serialtap_mesh_status` | mesh peers and their boards |
+| `serialtap_list_logs` | archived log files per device |
+| `serialtap_tail_logs` | tail of the newest log (lines/grep) |
+| `serialtap_search_logs` | regex search across the archive |
+| `serialtap_analyze_logs` | error-signature tally |
+
+No write operations (flash/pause/reset/…) are exposed. stdout carries only
+protocol frames; diagnostics go to stderr. Client config example:
+
+```json
+{"mcp": {"serialtap": {"type": "local", "command": ["serialtap", "mcp"]}}}
+```
+
+See [ai-agents.md](ai-agents.md) for the full integration guide (MCP + skill).
 
 ## `version`
 

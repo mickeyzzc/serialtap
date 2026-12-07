@@ -27,7 +27,9 @@ internal/cli/              子命令分发、flag 解析、命令编排
    ├── internal/web/           观测与操作面板（SSE 实时尾随、刷机上传、命令转发）
    │     └── internal/mesh/    选配 LAN mesh：UDP beacon 发现 + PSK 加密信道；远端 peer 是同一 handler 的第三个前端（上传/尾随桥接/代理隧道）
    ├── internal/tray/          托盘/菜单栏（darwin+cgo 内嵌于 run；Windows systray 进程；其余平台桩）
-   └── internal/analyze/       离线：签名汇总 + addr2line 解码
+   ├── internal/analyze/       离线：签名汇总 + addr2line 解码
+   ├── internal/logquery/      只读日志检索（文件发现、尾部读取、正则搜索）
+   └── internal/agent/         stdio MCP 服务（JSON-RPC 2.0）：给 AI agent 的只读工具
 
 internal/testutil/          跨包测试助手（假串口、等待/读文件等）
 ```

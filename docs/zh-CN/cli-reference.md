@@ -97,7 +97,7 @@ serialtap attach TTY [--name N] [--config F] [--root DIR] [--baud N]
 ## `list` —— 列出设备
 
 ```
-serialtap list [--config F] [--root DIR]
+serialtap list [--config F] [--root DIR] [--json]
 ```
 
 枚举当前 USB 串口设备并打印：
@@ -109,7 +109,9 @@ TTY             NAME            VID:PID   BY-ID                                 
 
 BY-PATH 列即设备稳定 key；写匹配模式时可用它（或设备名）。非 USB 串口
 （如主板 `ttyS*`）不会列出 —— serialtap 只管理有 `/dev/serial/by-path`
-条目的口。
+条目的口。`--json` 输出
+`{"devices":[{"tty","key","by_path","by_id","vid","pid","name"}]}`，供脚本与
+AI agent 消费。
 
 ## `mesh status` / `mesh keygen` / `mesh forward` —— 多 PC mesh
 
@@ -136,7 +138,7 @@ beacon。`forward` 是 `at --peer` 的通用形态：开一个本地监听桥进
 ## `status` —— 守护状态
 
 ```
-serialtap status [--sock PATH]
+serialtap status [--sock PATH] [--peer NODE] [--json]
 ```
 
 经控制 socket 向运行中的守护进程查询每设备实时状态：
@@ -148,6 +150,7 @@ board-a          /dev/ttyACM0   collecting usb-Espressif_USB_JTAG_...-if00
 
 状态：`collecting` | `suspended`（release/PAUSED 让口中）| `flashing`
 （代理刷写中）| `paused`（被 PAUSED 条目命中）。守护进程未运行时报连接错误。
+`--json` 输出 `{"access","peer","devices":[...]}`（`access` 为本机 mesh 接入模式）。
 
 ## `pause [RE]` / `resume [RE]` —— 暂停清单
 
@@ -299,6 +302,53 @@ serialtap decode-backtrace LOG [--elf F] [--addr2line BIN] [--config F]
 - addr2line 解析：`--addr2line` → `$ESP_ADDR2LINE` → PATH 上的
   `xtensa-esp32{,s3}-elf-addr2line` / `riscv32-esp-elf-addr2line` →
   `~/.espressif/tools/` 下 glob（取最新匹配）
+
+## `logs [RE]` —— 读取归档日志
+
+```
+serialtap logs [RE] [--lines N] [--grep RE] [--files] [--json]
+               [--config F] [--root DIR]
+```
+
+只读访问 `<root>/<设备>/…` 下的归档：
+
+- 默认：每个匹配设备**最新** `serial-*.log` 的尾部（`--lines` 行数，默认
+  100；`--grep` 只保留匹配行）
+- `--files`：改列日志文件（设备 / 通道 / 日期 / 轮转后缀 / 大小 / 路径），
+  设备内新→旧
+- `RE` 匹配设备目录名（与 `serialtap list` 的 NAME 一致）
+- `--json` 输出 `{"root","lines":[{device,file,text}]}` 或
+  `{"root","files":[...]}`，供 agent/脚本消费
+
+尾部读取从文件末尾按块回读（单文件最多 8 MB），几十 MB 的日志也很轻。
+
+## `mcp` —— AI agent 的 MCP 服务
+
+```
+serialtap mcp [--config F] [--root DIR] [--sock F]
+```
+
+以 stdio 运行 [Model Context Protocol](https://modelcontextprotocol.io) 服务
+（JSON-RPC 2.0，一行一条消息），把 serialtap 的**只读**调研面暴露为工具：
+
+| 工具 | 返回 |
+|---|---|
+| `serialtap_list_devices` | 本机 USB 串口设备与稳定身份 |
+| `serialtap_daemon_status` | 守护进程各设备状态（可选 `peer`） |
+| `serialtap_mesh_status` | mesh 节点及其设备 |
+| `serialtap_list_logs` | 各设备归档日志文件清单 |
+| `serialtap_tail_logs` | 最新日志尾部（行数/正则过滤） |
+| `serialtap_search_logs` | 全归档正则检索 |
+| `serialtap_analyze_logs` | 错误签名汇总 |
+
+不暴露任何写操作（flash/pause/reset…）。stdout 只走协议帧，诊断信息走
+stderr。客户端配置示例：
+
+```json
+{"mcp": {"serialtap": {"type": "local", "command": ["serialtap", "mcp"]}}}
+```
+
+完整接入指南（MCP + skill）见 [ai-agents.md](ai-agents.md)。
 
 ## `version`
 
