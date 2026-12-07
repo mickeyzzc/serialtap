@@ -18,6 +18,13 @@
   总览，双语）；README 文档节去重（Control protocol 此前列了两次）并接
   入教程；清理 docs 根层三个"已迁移"占位文件。
 
+- fix(mesh): **自动端口成对绑定抗 UDP 排除段**——TCP `:0` 临时分配的端口在
+  Windows 上可能落在系统 UDP 排除段（Hyper-V/WSL 保留区间），同端口绑
+  beacon UDP 报 WSAEACCES（2026-10-22 CI windows runner 挂掉的
+  TestNodeUDPDiscoveryPair 即此因）。改为自动端口时先 UDP `:0` 探测——
+  UDP 分配器给出的端口天然避开排除段——再 TCP/UDP 显式绑同号，探测竞态
+  换端口重试兜底；固定端口与 NoUDP 路径行为不变。
+
 ## v0.2.1 (2026-10-20)
 
 - fix(tray/cli): **Windows 托盘三连修（双击/多开"程序没起来"的完整闭环，#83）**：

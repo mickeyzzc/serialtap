@@ -37,7 +37,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macos-26-intel 而非 macos-latest：macos-latest 现指向 macOS 26 arm64，
+        # 免费 arm64 机群高峰期排队 15 分钟拿不到 runner 即被取消
+        # （2026-12-07 连续 5 次；macos-26 arm64 同池同样排队）；intel x64 机群
+        # 竞争小。Go 测试与 cgo 托盘编译均与架构无关。
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
