@@ -28,9 +28,10 @@ CLI with `--json` where available.
 | `serialtap_daemon_status` | Is the daemon collecting? proxy sessions? `peer` for a mesh node |
 | `serialtap_mesh_status` | The whole multi-PC bench: peers + their boards |
 | `serialtap_list_logs` | Which log files exist per device and channel |
-| `serialtap_tail_logs` | The newest log's tail, optionally grep-filtered |
+| `serialtap_tail_logs` | The newest log's tail, optionally grep-filtered (`kind`: serial/events) |
 | `serialtap_search_logs` | Regex search across the archive (file + line number) |
 | `serialtap_analyze_logs` | Crash/error signature tally with first/last timestamps |
+| `serialtap_decode_backtrace` | `Backtrace:` frames → addr2line `function / file:line` |
 
 `device` is always a Go regex over device directory names (`^esp32s3-jtag$`,
 `^ch340`, ...). Omit it to cover everything.
@@ -43,6 +44,7 @@ serialtap status --json               # daemon per-device state
 serialtap mesh status --json           # peers and their boards
 serialtap logs --files                # archive inventory (newest first)
 serialtap logs --lines 100 --grep 'E \('   # tail + filter
+serialtap logs --kind events --lines 50     # signature hits / lifecycle
 serialtap logs '^esp32s3-jtag$' --lines 50
 serialtap analyze /path/to/serial-*.log [--lines]
 serialtap decode-backtrace LOG        # needs elf_map in config or --elf

@@ -359,7 +359,7 @@ are always CGO-free static builds. On Windows it's `serialtap.exe list`
 | `tray` (Windows) | Resident systray: status, per-device pause/resume, open logs — see above (macOS has no separate `tray`; `run` embeds the menu bar) |
 | `analyze LOG...` | Offline signature tally: counts / first-last / sample-line summary |
 | `decode-backtrace LOG` | Decode `Backtrace:` address frames via addr2line |
-| `logs [RE]` | Read archived logs: tail of each device's newest file (`--lines`, `--grep`), `--files` inventory, `--json` |
+| `logs [RE]` | Read archived logs: tail of each device's newest file (`--lines`, `--grep`, `--kind serial\|events`), `--files` inventory, `--json` |
 | `mcp` | Run an MCP (stdio) server exposing the read-only investigation tools to AI agents |
 | `mesh status [--json]` | **Mesh aggregate view**: every peer node on the LAN (discovered or static) with state, latency, and its boards |
 | `mesh keygen` | Generate a mesh pre-shared key passphrase (paste into every machine's config; the key never enters logs or beacons) |

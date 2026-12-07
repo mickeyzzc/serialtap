@@ -306,7 +306,7 @@ serialtap decode-backtrace LOG [--elf F] [--addr2line BIN] [--config F]
 ## `logs [RE]` —— 读取归档日志
 
 ```
-serialtap logs [RE] [--lines N] [--grep RE] [--files] [--json]
+serialtap logs [RE] [--lines N] [--grep RE] [--kind serial|events] [--files] [--json]
                [--config F] [--root DIR]
 ```
 
@@ -317,6 +317,7 @@ serialtap logs [RE] [--lines N] [--grep RE] [--files] [--json]
 - `--files`：改列日志文件（设备 / 通道 / 日期 / 轮转后缀 / 大小 / 路径），
   设备内新→旧
 - `RE` 匹配设备目录名（与 `serialtap list` 的 NAME 一致）
+- `--kind serial|events` 选择通道（默认：尾部读 `serial`，`--files` 列全部）
 - `--json` 输出 `{"root","lines":[{device,file,text}]}` 或
   `{"root","files":[...]}`，供 agent/脚本消费
 
@@ -340,6 +341,7 @@ serialtap mcp [--config F] [--root DIR] [--sock F]
 | `serialtap_tail_logs` | 最新日志尾部（行数/正则过滤） |
 | `serialtap_search_logs` | 全归档正则检索 |
 | `serialtap_analyze_logs` | 错误签名汇总 |
+| `serialtap_decode_backtrace` | `Backtrace:` 地址帧 → addr2line `文件:行号` |
 
 不暴露任何写操作（flash/pause/reset…）。stdout 只走协议帧，诊断信息走
 stderr。客户端配置示例：

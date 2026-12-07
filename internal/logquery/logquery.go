@@ -125,13 +125,18 @@ func Files(root string, deviceRe *regexp.Regexp, kind string) ([]FileInfo, error
 	return out, nil
 }
 
-// Tail: 每个匹配设备取最新一份 serial 日志，从文件尾部回读最后 n 行
-// （grep 非空时只保留匹配行）。单文件最多回读 defaultTailScan 字节。
-func Tail(root string, deviceRe *regexp.Regexp, n int, grep *regexp.Regexp) ([]Line, error) {
+// Tail: 每个匹配设备取最新一份指定通道的日志（serial 或 events），从文件
+// 尾部回读最后 n 行（grep 非空时只保留匹配行）。单文件最多回读
+// defaultTailScan 字节。
+func Tail(root string, deviceRe *regexp.Regexp, kind string, n int, grep *regexp.Regexp) ([]Line, error) {
+	kind, err := NormalizeKind(kind)
+	if err != nil {
+		return nil, err
+	}
 	if n <= 0 {
 		n = 100
 	}
-	files, err := Files(root, deviceRe, "serial")
+	files, err := Files(root, deviceRe, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -225,15 +230,19 @@ func countLines(buf []byte, partialHead bool, grep *regexp.Regexp) int {
 	return cnt
 }
 
-// Search: 从新到旧扫描匹配设备的 serial 日志，收集最多 max 条匹配行。
-func Search(root string, deviceRe *regexp.Regexp, pattern *regexp.Regexp, max int) ([]Line, error) {
+// Search: 从新到旧扫描匹配设备指定通道的日志，收集最多 max 条匹配行。
+func Search(root string, deviceRe *regexp.Regexp, kind string, pattern *regexp.Regexp, max int) ([]Line, error) {
 	if pattern == nil {
 		return nil, errors.New("search: pattern 不能为空")
+	}
+	kind, err := NormalizeKind(kind)
+	if err != nil {
+		return nil, err
 	}
 	if max <= 0 {
 		max = 200
 	}
-	files, err := Files(root, deviceRe, "serial")
+	files, err := Files(root, deviceRe, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -299,4 +308,16 @@ func Compile(pattern, field string) (*regexp.Regexp, error) {
 		return nil, fmt.Errorf("%s 正则无效: %w", field, err)
 	}
 	return re, nil
+}
+
+// NormalizeKind: 通道名归一（空 = serial）。Tail/Search 一次只读一个通道。
+func NormalizeKind(kind string) (string, error) {
+	switch kind {
+	case "", "serial":
+		return "serial", nil
+	case "events":
+		return "events", nil
+	default:
+		return "", fmt.Errorf("kind 只能是 serial | events（收到 %q）", kind)
+	}
 }

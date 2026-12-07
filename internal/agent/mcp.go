@@ -29,6 +29,7 @@ type Options struct {
 	Sock    string            // 控制 socket（空 = 默认路径）
 	Exclude []string          // 设备排除正则
 	Names   []config.NameRule // 设备命名规则
+	ElfMap  map[string]string // 设备名 → 固件 .elf（decode_backtrace 自动解析）
 }
 
 type rpcRequest struct {

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 
 	"github.com/mickeyzzc/serialtap/internal/analyze"
+	"github.com/mickeyzzc/serialtap/internal/config"
 	"github.com/mickeyzzc/serialtap/internal/ctl"
 	"github.com/mickeyzzc/serialtap/internal/device"
 	"github.com/mickeyzzc/serialtap/internal/logquery"
@@ -64,6 +66,7 @@ func toolDefs() []toolDef {
 			Description: "读取每个匹配设备最新日志的尾部若干行（毫秒时间戳原文），可按正则过滤。适合先看现场最近发生了什么。",
 			InputSchema: obj(map[string]any{
 				"device": prop("string", "设备名正则（省略 = 全部）"),
+				"kind":   prop("string", "日志通道：serial（默认，全量串口流）| events（签名命中与采集器生命周期）"),
 				"lines":  prop("integer", "每设备返回的最大行数（默认 100，上限 2000）"),
 				"grep":   prop("string", "只保留匹配该正则的行（省略 = 不过滤）"),
 			}),
@@ -74,6 +77,7 @@ func toolDefs() []toolDef {
 			InputSchema: obj(map[string]any{
 				"pattern": prop("string", "要搜索的正则（必填）"),
 				"device":  prop("string", "设备名正则（省略 = 全部）"),
+				"kind":    prop("string", "日志通道：serial（默认）| events"),
 				"max":     prop("integer", "最多返回命中数（默认 200，上限 500）"),
 			}, "pattern"),
 		},
@@ -83,6 +87,16 @@ func toolDefs() []toolDef {
 			InputSchema: obj(map[string]any{
 				"device":     prop("string", "设备名正则（省略 = 全部）"),
 				"show_lines": prop("boolean", "是否附命中样本行（默认 false）"),
+			}),
+		},
+		{
+			Name:        "serialtap_decode_backtrace",
+			Description: "把日志里的 Backtrace 地址帧用 addr2line 解码成 函数/文件:行号（只读）。log 省略时取 device 最新 serial 日志；elf 省略时按配置 elf_map[设备名] 解析。",
+			InputSchema: obj(map[string]any{
+				"device":    prop("string", "设备名正则（log 省略时用其最新日志）"),
+				"log":       prop("string", "日志文件路径（绝对，或相对日志根目录）"),
+				"elf":       prop("string", "固件 .elf 路径（省略 = 配置 elf_map）"),
+				"addr2line": prop("string", "addr2line 可执行文件（省略 = 自动发现）"),
 			}),
 		},
 	}
@@ -106,6 +120,8 @@ func (s *server) runTool(name string, raw json.RawMessage) (string, bool, error)
 		return s.toolSearchLogs(raw)
 	case "serialtap_analyze_logs":
 		return s.toolAnalyzeLogs(raw)
+	case "serialtap_decode_backtrace":
+		return s.toolDecodeBacktrace(raw)
 	default:
 		return "", false, fmt.Errorf("未知工具: %s", name)
 	}
@@ -220,6 +236,7 @@ func (s *server) toolListLogs(raw json.RawMessage) (string, bool, error) {
 func (s *server) toolTailLogs(raw json.RawMessage) (string, bool, error) {
 	var a struct {
 		Device string `json:"device"`
+		Kind   string `json:"kind"`
 		Lines  int    `json:"lines"`
 		Grep   string `json:"grep"`
 	}
@@ -240,7 +257,7 @@ func (s *server) toolTailLogs(raw json.RawMessage) (string, bool, error) {
 	if err != nil {
 		return err.Error(), true, nil
 	}
-	lines, err := logquery.Tail(s.opt.Root, devRe, a.Lines, grep)
+	lines, err := logquery.Tail(s.opt.Root, devRe, a.Kind, a.Lines, grep)
 	if err != nil {
 		return "读取日志失败: " + err.Error(), true, nil
 	}
@@ -254,6 +271,7 @@ func (s *server) toolSearchLogs(raw json.RawMessage) (string, bool, error) {
 	var a struct {
 		Pattern string `json:"pattern"`
 		Device  string `json:"device"`
+		Kind    string `json:"kind"`
 		Max     int    `json:"max"`
 	}
 	if err := decodeArgs(raw, &a); err != nil {
@@ -276,7 +294,7 @@ func (s *server) toolSearchLogs(raw json.RawMessage) (string, bool, error) {
 	if err != nil {
 		return err.Error(), true, nil
 	}
-	lines, err := logquery.Search(s.opt.Root, devRe, pat, a.Max)
+	lines, err := logquery.Search(s.opt.Root, devRe, a.Kind, pat, a.Max)
 	if err != nil {
 		return "检索失败: " + err.Error(), true, nil
 	}
@@ -314,6 +332,47 @@ func (s *server) toolAnalyzeLogs(raw json.RawMessage) (string, bool, error) {
 	var buf bytes.Buffer
 	if err := analyze.Logs(&buf, logquery.Paths(files), a.ShowLines); err != nil {
 		return "签名汇总失败: " + err.Error(), true, nil
+	}
+	return buf.String(), false, nil
+}
+
+// toolDecodeBacktrace: Backtrace 地址帧 → addr2line 解码。只读：不碰串口，
+// 只读日志与 elf；输出经缓冲返回，绝不写进程 stdout（MCP 协议帧专用）。
+func (s *server) toolDecodeBacktrace(raw json.RawMessage) (string, bool, error) {
+	var a struct {
+		Device    string `json:"device"`
+		Log       string `json:"log"`
+		Elf       string `json:"elf"`
+		Addr2line string `json:"addr2line"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return err.Error(), true, nil
+	}
+	logPath := a.Log
+	if logPath == "" {
+		if a.Device == "" {
+			return "需要 log 路径或 device 正则", true, nil
+		}
+		devRe, err := logquery.Compile(a.Device, "device")
+		if err != nil {
+			return err.Error(), true, nil
+		}
+		files, err := logquery.Files(s.opt.Root, devRe, "serial")
+		if err != nil {
+			return "读取日志目录失败: " + err.Error(), true, nil
+		}
+		if len(files) == 0 {
+			return "没有匹配的日志文件: " + a.Device, true, nil
+		}
+		logPath = files[0].Path // 设备内最新
+	} else if !filepath.IsAbs(logPath) {
+		logPath = filepath.Join(s.opt.Root, logPath)
+	}
+	var buf bytes.Buffer
+	err := analyze.DecodeBacktraceTo(&buf, logPath, a.Elf, a.Addr2line,
+		config.Config{ElfMap: s.opt.ElfMap})
+	if err != nil {
+		return "解码失败: " + err.Error(), true, nil
 	}
 	return buf.String(), false, nil
 }

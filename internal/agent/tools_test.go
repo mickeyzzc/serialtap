@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mickeyzzc/serialtap/internal/ctl"
+	"github.com/mickeyzzc/serialtap/internal/testutil"
 )
 
 func writeDevLog(t *testing.T, root, dev, name, content string) {
@@ -250,6 +251,73 @@ func TestToolListDevices(t *testing.T) {
 	}
 	if _, ok := out["devices"]; !ok {
 		t.Fatalf("缺 devices 字段: %s", text)
+	}
+}
+
+func TestToolTailLogsEventsKind(t *testing.T) {
+	root := t.TempDir()
+	writeDevLog(t, root, "alpha", "serial-20260101.log", "serial-line\n")
+	writeDevLog(t, root, "alpha", "events-20260101.log", "event-line\n")
+
+	s := newServer(root, "")
+	text, isErr := call(t, s, "serialtap_tail_logs", `{"kind":"events"}`)
+	if isErr {
+		t.Fatalf("isErr: %s", text)
+	}
+	if !strings.Contains(text, "event-line") || strings.Contains(text, "serial-line") {
+		t.Fatalf("events tail = %s", text)
+	}
+
+	// tail/search 只支持单通道；all 留给 list_logs
+	if text, isErr := call(t, s, "serialtap_tail_logs", `{"kind":"all"}`); !isErr {
+		t.Fatalf("kind=all 应报错: %s", text)
+	}
+	if text, isErr := call(t, s, "serialtap_search_logs", `{"pattern":"x","kind":"bogus"}`); !isErr {
+		t.Fatalf("非法 kind 应报错: %s", text)
+	}
+}
+
+func TestToolDecodeBacktrace(t *testing.T) {
+	a2l := testutil.FakeTool(t)
+	t.Setenv("FAKE_EXIT", "0")
+	t.Setenv("FAKE_OUT", "panic_handler at main.c:42")
+
+	root := t.TempDir()
+	writeDevLog(t, root, "alpha", "serial-20260101.log",
+		"boot\nBacktrace: 0x400D0C5A:0x3FFB7D40 0x4008C71E:0x3FFB7D60\n")
+	elf := filepath.Join(t.TempDir(), "fw.elf")
+	if err := os.WriteFile(elf, []byte("ELF"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newServer(root, "")
+	text, isErr := call(t, s, "serialtap_decode_backtrace",
+		fmt.Sprintf(`{"device":"alpha","elf":%q,"addr2line":%q}`, elf, a2l))
+	if isErr {
+		t.Fatalf("isErr: %s", text)
+	}
+	if !strings.Contains(text, "panic_handler at main.c:42") {
+		t.Fatalf("decode = %s", text)
+	}
+
+	// elf 省略走配置 elf_map；log 用相对 root 的路径
+	s.opt.ElfMap = map[string]string{"alpha": elf}
+	text, isErr = call(t, s, "serialtap_decode_backtrace",
+		fmt.Sprintf(`{"log":"alpha/serial-20260101.log","addr2line":%q}`, a2l))
+	if isErr || !strings.Contains(text, "main.c:42") {
+		t.Fatalf("decode via elf_map = %s (isErr=%v)", text, isErr)
+	}
+
+	if text, isErr := call(t, s, "serialtap_decode_backtrace", `{}`); !isErr {
+		t.Fatalf("缺 log/device 应报错: %s", text)
+	}
+	noMap := newServer(root, "")
+	if text, isErr := call(t, noMap, "serialtap_decode_backtrace",
+		fmt.Sprintf(`{"device":"alpha","addr2line":%q}`, a2l)); !isErr {
+		t.Fatalf("无 elf 映射应报错: %s", text)
+	}
+	if text, isErr := call(t, s, "serialtap_decode_backtrace", `{"device":"nope"}`); !isErr {
+		t.Fatalf("无日志应报错: %s", text)
 	}
 }
 

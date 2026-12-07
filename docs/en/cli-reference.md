@@ -335,7 +335,7 @@ Extracts every `Backtrace:` line's address frames (`pc:sp` pairs plus the
 ## `logs [RE]` — read archived logs
 
 ```
-serialtap logs [RE] [--lines N] [--grep RE] [--files] [--json]
+serialtap logs [RE] [--lines N] [--grep RE] [--kind serial|events] [--files] [--json]
                [--config F] [--root DIR]
 ```
 
@@ -346,6 +346,8 @@ Read-only access to the archive under `<root>/<device>/…`:
 - `--files`: list log files instead (device / channel / day / rotation suffix /
   size / path), newest first per device
 - `RE` matches device directory names (same names as `serialtap list`)
+- `--kind serial|events` picks the channel (default: `serial` for the tail,
+  `all` for `--files`)
 - `--json` emits `{"root","lines":[{device,file,text}]}` or
   `{"root","files":[...]}` for agents/scripts
 
@@ -371,6 +373,7 @@ investigation surface as tools:
 | `serialtap_tail_logs` | tail of the newest log (lines/grep) |
 | `serialtap_search_logs` | regex search across the archive |
 | `serialtap_analyze_logs` | error-signature tally |
+| `serialtap_decode_backtrace` | `Backtrace:` frames → addr2line `file:line` |
 
 No write operations (flash/pause/reset/…) are exposed. stdout carries only
 protocol frames; diagnostics go to stderr. Client config example:

@@ -98,7 +98,7 @@ func TestTailLastLines(t *testing.T) {
 	}
 	writeLog(t, filepath.Join(root, "alpha", "serial-20260101.log"), b.String())
 
-	got, err := Tail(root, nil, 5, nil)
+	got, err := Tail(root, nil, "", 5, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestTailGrep(t *testing.T) {
 	}
 	writeLog(t, filepath.Join(root, "alpha", "serial-20260101.log"), b.String())
 
-	got, err := Tail(root, nil, 3, regexp.MustCompile(`line 4[0-9]`))
+	got, err := Tail(root, nil, "", 3, regexp.MustCompile(`line 4[0-9]`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestTailNoTrailingNewlineAndMultiChunk(t *testing.T) {
 	b.WriteString("partial-no-newline")
 	writeLog(t, filepath.Join(root, "alpha", "serial-20260101.log"), b.String())
 
-	got, err := Tail(root, nil, 2, nil)
+	got, err := Tail(root, nil, "", 2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,14 +163,14 @@ func TestTailNewestFilePerDevice(t *testing.T) {
 	writeLog(t, filepath.Join(root, "alpha", "serial-20260101.log"), "old\n")
 	writeLog(t, filepath.Join(root, "alpha", "serial-20260102.log"), "new\n")
 
-	got, _ := Tail(root, nil, 10, nil)
+	got, _ := Tail(root, nil, "", 10, nil)
 	if len(got) != 1 || got[0].Text != "new" {
 		t.Fatalf("got %v", got)
 	}
 }
 
 func TestTailEmptyRoot(t *testing.T) {
-	got, err := Tail(t.TempDir(), nil, 10, nil)
+	got, err := Tail(t.TempDir(), nil, "", 10, nil)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("got %v, %v", got, err)
 	}
@@ -183,7 +183,7 @@ func TestSearchMatchesAndCap(t *testing.T) {
 	writeLog(t, filepath.Join(root, "beta", "serial-20260102.log"), "ERROR beta\n")
 
 	pat := regexp.MustCompile(`ERROR`)
-	got, err := Search(root, nil, pat, 2)
+	got, err := Search(root, nil, "", pat, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,11 +197,11 @@ func TestSearchMatchesAndCap(t *testing.T) {
 		}
 	}
 
-	if _, err := Search(root, nil, nil, 0); err == nil {
+	if _, err := Search(root, nil, "", nil, 0); err == nil {
 		t.Fatal("nil pattern 应报错")
 	}
 
-	all, _ := Search(root, regexp.MustCompile(`^alpha$`), pat, 100)
+	all, _ := Search(root, regexp.MustCompile(`^alpha$`), "", pat, 100)
 	if len(all) != 3 {
 		t.Fatalf("alpha matches = %d, want 3", len(all))
 	}
@@ -209,6 +209,35 @@ func TestSearchMatchesAndCap(t *testing.T) {
 		if all[i].LineNo != want {
 			t.Fatalf("lineNo[%d] = %d, want %d", i, all[i].LineNo, want)
 		}
+	}
+}
+
+func TestTailAndSearchEventsChannel(t *testing.T) {
+	root := t.TempDir()
+	writeLog(t, filepath.Join(root, "alpha", "serial-20260101.log"), "serial-line\n")
+	writeLog(t, filepath.Join(root, "alpha", "events-20260101.log"), "evt one\nevt two\n")
+
+	got, err := Tail(root, nil, "events", 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Text != "evt two" || got[0].Device != "alpha" {
+		t.Fatalf("events tail = %+v", got)
+	}
+
+	matches, err := Search(root, nil, "events", regexp.MustCompile(`evt`), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 2 || matches[0].Text != "evt one" {
+		t.Fatalf("events search = %+v", matches)
+	}
+
+	if _, err := Tail(root, nil, "bogus", 1, nil); err == nil {
+		t.Fatal("非法 kind 应报错")
+	}
+	if _, err := Search(root, nil, "all", regexp.MustCompile(`x`), 1); err == nil {
+		t.Fatal("search 不支持 all 通道")
 	}
 }
 

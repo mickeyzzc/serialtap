@@ -294,7 +294,7 @@ Windows 上是 `serialtap.exe list`（设备形如 `COM3`）、单口采集 `ser
 | `tray`（Windows） | 托盘常驻：接入状态、按设备暂停/恢复、打开日志，见上节（macOS 无独立 `tray` 子命令，`run` 自带菜单栏） |
 | `analyze LOG...` | 离线签名扫描：计数 / 首末时间 / 样本行汇总表 |
 | `decode-backtrace LOG` | `Backtrace:` 地址帧 addr2line 解码 |
-| `logs [RE]` | 读取归档日志：各设备最新文件尾部（`--lines`、`--grep` 过滤）、`--files` 清单、`--json` |
+| `logs [RE]` | 读取归档日志：各设备最新文件尾部（`--lines`、`--grep`、`--kind serial\|events`）、`--files` 清单、`--json` |
 | `mcp` | 以 MCP（stdio）服务向 AI agent 暴露只读调研工具 |
 | `mesh status [--json]` | **mesh 聚合视图**：LAN 上全部 peer 节点（广播发现 + 静态种子）的状态/延迟/板子 |
 | `mesh keygen` | 生成 mesh 预共享密钥口令（粘进每台机器的 config；密钥永不进日志/beacon） |

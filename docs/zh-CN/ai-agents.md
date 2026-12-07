@@ -53,12 +53,17 @@ Claude Desktop（`claude_desktop_config.json`）：
 | `serialtap_daemon_status` | `peer?` | 守护进程里各设备状态（collecting/paused/flashing…）、代理会话、身份摘要；`peer` 查 mesh 远端 |
 | `serialtap_mesh_status` | — | 全部 mesh 节点（在线/离线、延迟）及其设备 |
 | `serialtap_list_logs` | `device?`、`kind?` | 已归档日志文件：设备、通道（`serial`/`events`）、日期、轮转后缀、大小 |
-| `serialtap_tail_logs` | `device?`、`lines?`、`grep?` | 各设备最新日志尾部（默认 100 行，上限 2000） |
-| `serialtap_search_logs` | `pattern`、`device?`、`max?` | 正则命中行（含文件与行号；默认 200，上限 500） |
+| `serialtap_tail_logs` | `device?`、`kind?`、`lines?`、`grep?` | 各设备最新日志尾部（默认 100 行，上限 2000） |
+| `serialtap_search_logs` | `pattern`、`device?`、`kind?`、`max?` | 正则命中行（含文件与行号；默认 200，上限 500） |
 | `serialtap_analyze_logs` | `device?`、`show_lines?` | 错误签名汇总（复位 banner、Guru Meditation、WDT…）含首末时间 |
+| `serialtap_decode_backtrace` | `device?`、`log?`、`elf?`、`addr2line?` | `Backtrace:` 地址帧经 addr2line 解码为 `函数 / 文件:行号` |
 
 `device` 是匹配设备目录名的 Go 正则（即 `serialtap list` 打印的 `NAME`），
-省略 = 全部设备。执行失败（守护未运行、无日志、正则非法）以
+省略 = 全部设备。`kind` 选择 tail/search 读取的日志通道：`serial`（默认，
+全量串口流）或 `events`（签名命中 + 采集器生命周期）。`decode_backtrace`
+的 `log` 可以是绝对路径或相对日志根目录，省略则取 `device` 的最新日志；
+`elf` 省略时回退到配置的 `elf_map`。
+执行失败（守护未运行、无日志、正则非法）以
 `isError: true` 加可读消息返回，agent 可自行纠正。
 
 ### 典型调研流程

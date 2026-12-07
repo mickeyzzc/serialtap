@@ -28,6 +28,7 @@ func cmdMCP(args []string) error {
 		Sock:    *sock,
 		Exclude: cfg.Exclude,
 		Names:   cfg.Names,
+		ElfMap:  cfg.ElfMap,
 	})
 }
 
@@ -38,6 +39,7 @@ func cmdLogs(args []string) error {
 	root := fs.String("root", "", "日志根目录")
 	lines := fs.Int("lines", 100, "每设备尾部行数")
 	grep := fs.String("grep", "", "只保留匹配该正则的行")
+	kind := fs.String("kind", "", "日志通道：serial | events（默认 tail=serial、--files=all）")
 	filesOnly := fs.Bool("files", false, "只列日志文件，不读内容")
 	jsonOut := fs.Bool("json", false, "输出 JSON（脚本/AI agent 消费）")
 	pos := parseFlags(fs, args)
@@ -55,7 +57,11 @@ func cmdLogs(args []string) error {
 	}
 
 	if *filesOnly {
-		files, err := logquery.Files(cfg.Root, devRe, "all")
+		k := *kind
+		if k == "" {
+			k = "all"
+		}
+		files, err := logquery.Files(cfg.Root, devRe, k)
 		if err != nil {
 			return err
 		}
@@ -82,7 +88,7 @@ func cmdLogs(args []string) error {
 	if err != nil {
 		return err
 	}
-	tail, err := logquery.Tail(cfg.Root, devRe, *lines, grepRe)
+	tail, err := logquery.Tail(cfg.Root, devRe, *kind, *lines, grepRe)
 	if err != nil {
 		return err
 	}

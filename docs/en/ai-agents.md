@@ -57,12 +57,17 @@ advertises protocol versions `2024-11-05`, `2025-03-26` and `2025-06-18`
 | `serialtap_daemon_status` | `peer?` | daemon per-device state (collecting/paused/flashing…), proxy session, identity summary; `peer` queries a mesh node |
 | `serialtap_mesh_status` | — | every mesh peer (online/offline, latency) and its boards |
 | `serialtap_list_logs` | `device?`, `kind?` | archived files: device, channel (`serial`/`events`), day, rotation suffix, size |
-| `serialtap_tail_logs` | `device?`, `lines?`, `grep?` | tail of each device's newest log (default 100 lines, cap 2000) |
-| `serialtap_search_logs` | `pattern`, `device?`, `max?` | regex matches with file and line number (default 200, cap 500) |
+| `serialtap_tail_logs` | `device?`, `kind?`, `lines?`, `grep?` | tail of each device's newest log (default 100 lines, cap 2000) |
+| `serialtap_search_logs` | `pattern`, `device?`, `kind?`, `max?` | regex matches with file and line number (default 200, cap 500) |
 | `serialtap_analyze_logs` | `device?`, `show_lines?` | error-signature tally (reset banner, Guru Meditation, WDT…) with first/last timestamps |
+| `serialtap_decode_backtrace` | `device?`, `log?`, `elf?`, `addr2line?` | `Backtrace:` address frames decoded via addr2line into `function / file:line` |
 
 `device` is a Go regex matched against device directory names — the same
 `NAME` values `serialtap list` prints. Omit it to cover every device.
+`kind` picks the log channel for tail/search: `serial` (default, the full
+stream) or `events` (signature hits + collector lifecycle). `decode_backtrace`
+resolves `log` (absolute, or relative to root) or the newest log of `device`,
+and falls back to the config's `elf_map` for `elf`.
 Tool execution failures (no daemon, no logs, bad regex) come back as
 `isError: true` with a readable message, so the agent can self-correct.
 
