@@ -66,6 +66,9 @@
 - **多 PC mesh 互联**（选配开启）：多台 PC 上的 serialtap 在局域网内经
   UDP beacon 互发现，控制请求经预共享密钥加密信道转发——任意一台 PC 即可
   管理、尾随、刷写其余任意 PC 接入的板子（`--peer`、`mesh status`、远程 `at`）
+- **AI agent 接入**：`serialtap mcp` 以 stdio MCP 服务暴露只读调研面——
+  设备/守护状态/mesh 状态/日志清单/尾部/正则检索/签名汇总，另有
+  `list`/`status`/`logs --json` 与现成的 agent skill（只有 shell 的 agent 可用）
 - **纯 Go 静态二进制**：无 CGO（macOS 托盘可选开）、无 libudev 依赖，vendor
   已含全部依赖，离线可构建，交叉编译即拷即用
 - **三平台**：Linux / macOS / Windows 全功能可用（平台差异见下节），
@@ -291,6 +294,8 @@ Windows 上是 `serialtap.exe list`（设备形如 `COM3`）、单口采集 `ser
 | `tray`（Windows） | 托盘常驻：接入状态、按设备暂停/恢复、打开日志，见上节（macOS 无独立 `tray` 子命令，`run` 自带菜单栏） |
 | `analyze LOG...` | 离线签名扫描：计数 / 首末时间 / 样本行汇总表 |
 | `decode-backtrace LOG` | `Backtrace:` 地址帧 addr2line 解码 |
+| `logs [RE]` | 读取归档日志：各设备最新文件尾部（`--lines`、`--grep`、`--kind serial\|events`）、`--files` 清单、`--json` |
+| `mcp` | 以 MCP（stdio）服务向 AI agent 暴露只读调研工具 |
 | `mesh status [--json]` | **mesh 聚合视图**：LAN 上全部 peer 节点（广播发现 + 静态种子）的状态/延迟/板子 |
 | `mesh keygen` | 生成 mesh 预共享密钥口令（粘进每台机器的 config；密钥永不进日志/beacon） |
 | `mesh pair` | **配对总览**：待授权敲门（同密钥节点请求链接）/已授权/已拒绝 |
@@ -314,6 +319,8 @@ flags（`--root/--baud/--config/--poll-ms/--exclude/--sock`）可写在位置参
 - [控制协议](docs/zh-CN/control-protocol.md) —— 用任意语言直连守护进程的
   JSON 行协议完整语义（脚本化集成、SSH 隧道远程使用）；`peer` 字段经
   mesh 信道路由到远端节点
+- [AI agent 接入（MCP）](docs/zh-CN/ai-agents.md) —— 把 serialtap 接给 agent：
+  `serialtap mcp` 工具集、客户端配置、skill 安装、JSON 输出
 - [波形观测指南](docs/zh-CN/waveform-guide.md) —— 面板示波器从零到会读图：
   自动识别原理、自定义提取正则教程（模板+实时试跑）、读图方法与案例
   （面板右上角 ? 内置精简版帮助页）
