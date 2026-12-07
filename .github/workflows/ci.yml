@@ -37,7 +37,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macos-26（arm64 新池）而非 macos-latest：后者高峰期免费档容量紧张，
+        # job 排队 15 分钟拿不到 runner 即被取消（2026-12-07 连续 5 次）
+        os: [ubuntu-latest, windows-latest, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
