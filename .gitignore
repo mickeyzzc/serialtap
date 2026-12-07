@@ -5,3 +5,4 @@ logs/
 .demo-logs/
 config.local.json
 build/
+tmp/

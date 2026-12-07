@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- feat(cli/agent): **AI agent 接入**——`serialtap mcp` 以 stdio MCP 服务
+  暴露只读调研工具（设备/守护/mesh 状态、日志清单、尾部读取、正则检索、
+  错误签名汇总、Backtrace 解码；tail/search 可选 serial/events 通道；
+  协议层手写 JSON-RPC 2.0，无新依赖）；新增
+  `serialtap logs [RE]` 日志只读检索命令
+  （`--lines/--grep/--kind/--files/--json`）与 `list`/`status --json`；
+  `integrations/skills/serialtap.md` 提供 agent skill，双语接入指南见
+  `docs/{en,zh-CN}/ai-agents.md`。
 - docs: **文档体系重构**——截图目录标准化为 `docs/images/panel-*.png` 并
   新增设备身份/配置速览/mesh 三张（共 7 张，DOM 级脱敏：用户名/节点名/
   SSID/内网段/MAC 全替换）；新增**用户教程**（`docs/{en,zh-CN}/tutorial.md`：

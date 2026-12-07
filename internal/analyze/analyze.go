@@ -109,9 +109,16 @@ func backtraceAddrs(line string) []string {
 	return addrs
 }
 
-// cmdDecodeBacktrace: 从日志提取 Backtrace 地址帧，用 addr2line 翻译成 源文件:行号。
+// DecodeBacktrace: 从日志提取 Backtrace 地址帧，用 addr2line 翻译成 源文件:行号。
 // elf 省略时按日志路径 <root>/<name>/… 从配置 elf_map[name] 取。
+// 兼容入口：输出到 stdout（CLI 用）；非终端场景用 DecodeBacktraceTo。
 func DecodeBacktrace(logPath, elf, addr2lineBin string, cfg config.Config) error {
+	return DecodeBacktraceTo(os.Stdout, logPath, elf, addr2lineBin, cfg)
+}
+
+// DecodeBacktraceTo: 同 DecodeBacktrace，但结果写入 w——MCP 等协议场景
+// 必须走这里，绝不能往进程 stdout 写（会污染 JSON-RPC 帧）。
+func DecodeBacktraceTo(w io.Writer, logPath, elf, addr2lineBin string, cfg config.Config) error {
 	if elf == "" {
 		elf = elfFromLogPath(logPath, cfg)
 	}
@@ -125,7 +132,7 @@ func DecodeBacktrace(logPath, elf, addr2lineBin string, cfg config.Config) error
 	if err != nil {
 		return err
 	}
-	fmt.Printf("# addr2line: %s\n# elf:       %s\n\n", bin, elf)
+	fmt.Fprintf(w, "# addr2line: %s\n# elf:       %s\n\n", bin, elf)
 
 	f, err := os.Open(logPath)
 	if err != nil {
@@ -148,21 +155,21 @@ func DecodeBacktrace(logPath, elf, addr2lineBin string, cfg config.Config) error
 		found++
 		args := append([]string{"-pfiaC", "-e", elf}, addrs...)
 		out, err := exec.Command(bin, args...).Output()
-		fmt.Println(line)
+		fmt.Fprintln(w, line)
 		if err != nil {
-			fmt.Printf("  addr2line 失败: %v\n\n", err)
+			fmt.Fprintf(w, "  addr2line 失败: %v\n\n", err)
 			continue
 		}
 		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			fmt.Println("  " + l)
+			fmt.Fprintln(w, "  "+l)
 		}
-		fmt.Println()
+		fmt.Fprintln(w)
 	}
 	if err := sc.Err(); err != nil {
 		return err
 	}
 	if found == 0 {
-		fmt.Println("日志中未发现 Backtrace 行。")
+		fmt.Fprintln(w, "日志中未发现 Backtrace 行。")
 	}
 	return nil
 }

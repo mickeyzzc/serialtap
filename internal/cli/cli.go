@@ -84,7 +84,12 @@ func usage() {
   serialtap at RE "AT+..." [--wait 3s]   向设备控制台注入 AT 命令并回显响应
                                          （经 proxy 透传通道；写入以 > 前缀落档审计）
   serialtap status                       查看守护进程与设备实时状态
+      [--json]                            （JSON 输出，供脚本/AI agent 消费）
   serialtap mesh status [--json]         mesh 多机互联：聚合显示全部 peer 节点与其设备
+  serialtap logs [RE] [--lines N]        读取各设备最近日志（省略 RE=全部设备）
+      [--grep RE] [--files] [--json]       --files 只列日志文件；--grep 过滤行
+  serialtap mcp                          以 MCP（stdio）服务暴露只读调研工具，
+      [--config F] [--root DIR] [--sock F] 供 AI agent 接入（设备/状态/日志检索/签名汇总）
   serialtap mesh keygen                  生成 mesh 预共享密钥口令（配到每台 PC 的 config）
   serialtap mesh forward <peer> <RE>     为 peer 上的设备开本地透传隧道端点
   —— 所有控制命令（status/flash/pause/resume/release/proxy/reopen/reset/
@@ -198,6 +203,10 @@ func Run(args []string) int {
 		err = cmdTray(args[1:])
 	case "mesh":
 		err = cmdMesh(args[1:])
+	case "mcp":
+		err = cmdMCP(args[1:])
+	case "logs":
+		err = cmdLogs(args[1:])
 	case "version":
 		fmt.Println("serialtap " + Version)
 	default:
@@ -730,6 +739,7 @@ func cmdList(args []string) error {
 	fs := flag.NewFlagSet("list", flag.ExitOnError)
 	cfgPath := fs.String("config", "", "配置文件 JSON")
 	root := fs.String("root", "", "")
+	jsonOut := fs.Bool("json", false, "输出 JSON（脚本/AI agent 消费）")
 	parseFlags(fs, args)
 	cfg, err := loadCfgMerged(*cfgPath, *root, 0)
 	if err != nil {
@@ -739,6 +749,14 @@ func cmdList(args []string) error {
 	infos, err := device.Enumerate(excl, cfg.Names)
 	if err != nil {
 		return err
+	}
+	if *jsonOut {
+		if infos == nil {
+			infos = []device.DeviceInfo{}
+		}
+		out, _ := json.Marshal(map[string]any{"devices": infos})
+		fmt.Println(string(out))
+		return nil
 	}
 	if len(infos) == 0 {
 		fmt.Println("（无 USB 串口设备）")
@@ -958,36 +976,52 @@ func cmdStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
 	sock := fs.String("sock", "", "控制 socket 路径（默认自动）")
 	peer := fs.String("peer", "", "mesh 远端节点：查看该节点上的设备（名字/唯一前缀/host:port）")
+	jsonOut := fs.Bool("json", false, "输出 JSON（脚本/AI agent 消费）")
 	parseFlags(fs, args)
 	var respErr string
+	var devices []ctl.DevState
+	var access string
 	err := ctlSend(*sock, ctl.Request{Cmd: "status", Peer: *peer}, func(r ctl.Response) bool {
 		if !r.OK {
 			respErr = r.Error // 统一由 Run 的错误出口打印
 			return true
 		}
-		if len(r.Devices) == 0 {
-			fmt.Println("（无采集设备）")
-			return true
-		}
-		fmt.Printf("%-16s %-14s %-10s %-24s %s\n", "NAME", "TTY", "STATE", "PROXY", "KEY")
-		for _, d := range r.Devices {
-			// 活跃会话显示客户端地址；无会话但端点在等则显示监听地址（listen: 前缀
-			// 区分），两者皆空才是 "-"（#16：端点待命不可见是观测盲区）。
-			px := "-"
-			switch {
-			case d.Proxy != "":
-				px = d.Proxy
-			case d.ProxyEndpoint != "":
-				px = "listen:" + d.ProxyEndpoint
-			}
-			fmt.Printf("%-16s %-14s %-10s %-24s %s\n", d.Name, d.Tty, d.State, px, d.Key)
-		}
+		devices = r.Devices
+		access = r.Access
 		return true
 	})
 	if respErr != "" {
 		return fmt.Errorf("%s", respErr)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		if devices == nil {
+			devices = []ctl.DevState{}
+		}
+		out, _ := json.Marshal(map[string]any{"access": access, "devices": devices, "peer": *peer})
+		fmt.Println(string(out))
+		return nil
+	}
+	if len(devices) == 0 {
+		fmt.Println("（无采集设备）")
+		return nil
+	}
+	fmt.Printf("%-16s %-14s %-10s %-24s %s\n", "NAME", "TTY", "STATE", "PROXY", "KEY")
+	for _, d := range devices {
+		// 活跃会话显示客户端地址；无会话但端点在等则显示监听地址（listen: 前缀
+		// 区分），两者皆空才是 "-"（#16：端点待命不可见是观测盲区）。
+		px := "-"
+		switch {
+		case d.Proxy != "":
+			px = d.Proxy
+		case d.ProxyEndpoint != "":
+			px = "listen:" + d.ProxyEndpoint
+		}
+		fmt.Printf("%-16s %-14s %-10s %-24s %s\n", d.Name, d.Tty, d.State, px, d.Key)
+	}
+	return nil
 }
 
 func cmdProxy(args []string) error {

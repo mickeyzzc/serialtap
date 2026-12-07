@@ -14,13 +14,13 @@ import (
 // Key 用 by-path（物理 USB 口恒定、同型号适配器不撞车 —— CH340 的 by-id 没有序列号，
 // 两只 CH340 的 by-id 完全相同，不能当 key）。Name 供日志目录用。
 type DeviceInfo struct {
-	Tty    string // /dev/ttyUSB0
-	Key    string // by-path 基名；非 USB 串口无 by-path 时退化为 "tty:<名>"
-	ByPath string // by-path 基名（同 Key，冗余便于排查）
-	ByID   string // by-id 基名（可读身份，同型号可能重复，仅作展示/命名）
-	VID    string
-	PID    string
-	Name   string
+	Tty    string `json:"tty"`     // /dev/ttyUSB0
+	Key    string `json:"key"`     // by-path 基名；非 USB 串口无 by-path 时退化为 "tty:<名>"
+	ByPath string `json:"by_path"` // by-path 基名（同 Key，冗余便于排查）
+	ByID   string `json:"by_id"`   // by-id 基名（可读身份，同型号可能重复，仅作展示/命名）
+	VID    string `json:"vid"`
+	PID    string `json:"pid"`
+	Name   string `json:"name"`
 }
 
 // 内置命名规则（by-id 正则 → 名）。配置 Names 优先，未命中再走这里。

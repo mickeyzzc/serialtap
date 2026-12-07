@@ -83,6 +83,10 @@ across PCs over mesh, everything from one page (full tour in the
   other on the LAN (UDP beacons) and forward control requests over a
   pre-shared-key encrypted channel — any PC can manage, tail, and flash the
   boards plugged into any other PC (`--peer`, `mesh status`, remote `at`)
+- **AI agent integration**: `serialtap mcp` serves a read-only MCP (stdio)
+  surface — devices, daemon/mesh state, log inventory, tail, regex search,
+  signature tally — plus `list`/`status`/`logs --json` and a ready-made agent
+  skill for shell-only agents
 - **Pure Go static binary**: no CGO (except the opt-in macOS tray), no
   libudev, everything vendored — builds offline, cross-compiles trivially
 - **Three platforms**: full functionality on Linux / macOS / Windows (see the
@@ -355,6 +359,8 @@ are always CGO-free static builds. On Windows it's `serialtap.exe list`
 | `tray` (Windows) | Resident systray: status, per-device pause/resume, open logs — see above (macOS has no separate `tray`; `run` embeds the menu bar) |
 | `analyze LOG...` | Offline signature tally: counts / first-last / sample-line summary |
 | `decode-backtrace LOG` | Decode `Backtrace:` address frames via addr2line |
+| `logs [RE]` | Read archived logs: tail of each device's newest file (`--lines`, `--grep`, `--kind serial\|events`), `--files` inventory, `--json` |
+| `mcp` | Run an MCP (stdio) server exposing the read-only investigation tools to AI agents |
 | `mesh status [--json]` | **Mesh aggregate view**: every peer node on the LAN (discovered or static) with state, latency, and its boards |
 | `mesh keygen` | Generate a mesh pre-shared key passphrase (paste into every machine's config; the key never enters logs or beacons) |
 | `mesh pair` | **Pairing overview**: pending knocks (same-key nodes asking to link), approved peers, revoked peers |
@@ -390,6 +396,8 @@ or after positional arguments.
 - [Control protocol](docs/en/control-protocol.md) — speak the daemon's JSON
   line protocol from any language (scripting integration, SSH-tunnel remote
   use); the `peer` field routes requests over the mesh channel
+- [AI agents (MCP)](docs/en/ai-agents.md) — plug serialtap into an agent:
+  the `serialtap mcp` tool set, client config, skill install, JSON outputs
 - [Waveform guide](docs/en/waveform-guide.md) — the panel oscilloscope from
   zero to reading charts: auto-detection, custom-extraction regex tutorial
   (templates + live preview), interpretation methods and examples (the panel's
@@ -582,6 +590,8 @@ internal/web/              # observation & operations panel (SSE live tail, flas
    └── internal/mesh/          # opt-in LAN mesh: UDP beacon discovery + PSK-encrypted channel; peers become a third front-end over the same ctl handler
 internal/tray/             # tray/menu bar (darwin+cgo embedded in run; Windows systray process; stubs elsewhere)
 internal/analyze/          # offline analysis (signature tally + addr2line decoding)
+internal/logquery/         # read-only log archive queries (file discovery, tail, regex search)
+internal/agent/            # MCP server over stdio (JSON-RPC 2.0) for AI agents: read-only tools
 internal/testutil/         # cross-package test helpers (fake serial ports, …)
 ```
 

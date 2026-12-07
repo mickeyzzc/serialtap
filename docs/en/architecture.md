@@ -28,7 +28,9 @@ internal/cli/              subcommand dispatch, flag parsing, command orchestrat
    ├── internal/web/           observation & operations panel (SSE live tail, flash upload, cmd forwarding)
    │     └── internal/mesh/    opt-in LAN mesh: UDP beacon discovery + PSK-encrypted channel; a peer is a third front-end over the same handler (uploads, tail bridging, proxy tunnels)
    ├── internal/tray/          tray/menu bar (darwin+cgo embedded in run; Windows systray process; stubs elsewhere)
-   └── internal/analyze/       offline: signature tally + addr2line decoding
+   ├── internal/analyze/       offline: signature tally + addr2line decoding
+   ├── internal/logquery/      read-only log archive queries (file discovery, tail, regex search)
+   └── internal/agent/         MCP server over stdio (JSON-RPC 2.0): read-only tools for AI agents
 
 internal/testutil/          cross-package test helpers (fake serial ports, wait/read helpers)
 ```

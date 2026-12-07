@@ -212,6 +212,10 @@ func TestCtlSubcommandsAgainstLiveServer(t *testing.T) {
 	if code := Run([]string{"status", "--sock", sock}); code != 0 {
 		t.Fatalf("status 失败: %d", code)
 	}
+	// status --json（agent/脚本消费的机器可读形态）
+	if code := Run([]string{"status", "--json", "--sock", sock}); code != 0 {
+		t.Fatalf("status --json 失败: %d", code)
+	}
 	// release（默认 until_idle）
 	if code := Run([]string{"release", "luatos", "--sock", sock}); code != 0 {
 		t.Fatalf("release 失败: %d", code)
