@@ -22,12 +22,15 @@ protocol frames (diagnostics go to stderr).
 
 ### Client configuration
 
-opencode (`opencode.json` / `~/.config/opencode/opencode.json`):
+opencode (`opencode.json`; the CLI writes this for you:
+`opencode mcp add serialtap --global -- serialtap mcp`):
 
 ```json
 {
   "mcp": {
-    "serialtap": { "type": "local", "command": ["serialtap", "mcp"] }
+    "servers": {
+      "serialtap": { "type": "local", "command": ["serialtap", "mcp"] }
+    }
   }
 }
 ```

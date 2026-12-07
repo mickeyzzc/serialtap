@@ -376,7 +376,7 @@ No write operations (flash/pause/reset/…) are exposed. stdout carries only
 protocol frames; diagnostics go to stderr. Client config example:
 
 ```json
-{"mcp": {"serialtap": {"type": "local", "command": ["serialtap", "mcp"]}}}
+{"mcp": {"servers": {"serialtap": {"type": "local", "command": ["serialtap", "mcp"]}}}}
 ```
 
 See [ai-agents.md](ai-agents.md) for the full integration guide (MCP + skill).

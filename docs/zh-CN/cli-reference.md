@@ -345,7 +345,7 @@ serialtap mcp [--config F] [--root DIR] [--sock F]
 stderr。客户端配置示例：
 
 ```json
-{"mcp": {"serialtap": {"type": "local", "command": ["serialtap", "mcp"]}}}
+{"mcp": {"servers": {"serialtap": {"type": "local", "command": ["serialtap", "mcp"]}}}}
 ```
 
 完整接入指南（MCP + skill）见 [ai-agents.md](ai-agents.md)。

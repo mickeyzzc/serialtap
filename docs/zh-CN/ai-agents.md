@@ -19,12 +19,15 @@ stdio 传输的 MCP 服务：JSON-RPC 2.0、一行一条消息；stdout 只输�
 
 ### 客户端配置
 
-opencode（`opencode.json`）：
+opencode（`opencode.json`；可直接让 CLI 写入：
+`opencode mcp add serialtap --global -- serialtap mcp`）：
 
 ```json
 {
   "mcp": {
-    "serialtap": { "type": "local", "command": ["serialtap", "mcp"] }
+    "servers": {
+      "serialtap": { "type": "local", "command": ["serialtap", "mcp"] }
+    }
   }
 }
 ```
