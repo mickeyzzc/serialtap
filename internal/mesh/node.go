@@ -140,26 +140,72 @@ func (n *Node) logf(format string, args ...any) {
 	}
 }
 
+// listen: 绑定 TCP 服务与 UDP beacon。两者必须同端口——beacon 广播目标端口
+// 就是 TCP 端口（对端学到 addr 后直接拨 TCP），不能各自 :0。固定端口直接绑、
+// 失败即报错；自动端口（:0）先经 UDP :0 探测再成对绑定，见下。
+func (n *Node) listen() error {
+	if n.opt.Port != 0 || n.opt.NoUDP {
+		return n.listenPort(n.opt.Port)
+	}
+	// Windows 坑：TCP :0 临时分配的端口可能落在系统的 UDP 排除段（Hyper-V/WSL
+	// 保留区间），同端口再显式绑 UDP 报 WSAEACCES——CI runner 与桌面环境都实际
+	// 发生过。先拿一个 UDP 分配器给出的端口（天然避开 UDP 排除段），再 TCP/UDP
+	// 显式绑同号；探测与显式绑之间端口被抢的竞态，换一个探测端口重试兜底。
+	var lastErr error
+	for i := 0; i < 5; i++ {
+		probe, err := net.ListenUDP("udp", &net.UDPAddr{Port: 0})
+		if err != nil {
+			return fmt.Errorf("mesh beacon 端口探测失败: %w", err)
+		}
+		port := probe.LocalAddr().(*net.UDPAddr).Port
+		_ = probe.Close()
+		if err := n.listenPort(port); err != nil {
+			lastErr = err
+			n.logf("[mesh] 端口 %d 成对绑定失败（UDP 排除段嫌疑），换端口重试: %v", port, err)
+			continue
+		}
+		return nil
+	}
+	return lastErr
+}
+
+// listenPort: 在给定端口上先 TCP 后 UDP 成对绑定（NoUDP 时只绑 TCP）。
+// 任何一步失败都会关掉已绑的 socket 并原样返回，不改动 n.ln/n.udp/n.self.Port。
+func (n *Node) listenPort(port int) error {
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		return fmt.Errorf("mesh TCP 监听失败（端口 %d）: %w", port, err)
+	}
+	bindPort := ln.Addr().(*net.TCPAddr).Port
+	if n.opt.NoUDP {
+		n.ln = ln
+		n.self.Port = bindPort
+		return nil
+	}
+	udp, err := ListenBeacons(bindPort, n.self.ID, n.sec, func(b Beacon, from net.Addr) {
+		if ua, ok := from.(*net.UDPAddr); ok {
+			n.reg.UpsertBeacon(b, ua.IP)
+			n.ensureLink(b.ID, net.JoinHostPort(ua.IP.String(), fmt.Sprintf("%d", b.Port)))
+		}
+	}, n.logf)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	n.ln = ln
+	n.udp = udp
+	n.self.Port = bindPort
+	return nil
+}
+
 func (n *Node) start(announce time.Duration) error {
 	n.startupSweep() // 陈旧产物清扫（#70）：上次运行遗留的超龄目录先清再服务
-	var err error
-	n.ln, err = net.Listen("tcp", fmt.Sprintf(":%d", n.opt.Port))
-	if err != nil {
-		return fmt.Errorf("mesh TCP 监听失败（端口 %d）: %w", n.opt.Port, err)
+	if err := n.listen(); err != nil {
+		return err
 	}
-	port := n.ln.Addr().(*net.TCPAddr).Port
-	n.self.Port = port
+	port := n.self.Port
 
 	if !n.opt.NoUDP {
-		n.udp, err = ListenBeacons(port, n.self.ID, n.sec, func(b Beacon, from net.Addr) {
-			if ua, ok := from.(*net.UDPAddr); ok {
-				n.reg.UpsertBeacon(b, ua.IP)
-				n.ensureLink(b.ID, net.JoinHostPort(ua.IP.String(), fmt.Sprintf("%d", b.Port)))
-			}
-		}, n.logf)
-		if err != nil {
-			return err
-		}
 		targets := n.opt.BeaconTargets
 		if targets == nil {
 			targets = func(port int) []string {
