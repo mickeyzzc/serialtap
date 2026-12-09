@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- redesign(web): **面板 UI 全面重做**——新设计系统（更大的字号阶梯、间距节奏、
+  更高对比度与统一圆角/阴影）、头部状态与操作分组、工具条分隔与图标化搜索、
+  窗格/卡片/KPI/波形/弹窗统一视觉语言、移动端 375px 无横向溢出。功能、
+  元素 id、`data-a` 契约与 i18n 词典完全不变（交互回归全绿）。
 - feat(sink): **日志外发到中心日志系统**——`sinks` 配置数组把每一行/事件
   异步镜像到 Loki、VictoriaLogs、Elasticsearch/OpenSearch、Graylog(GELF)、
   Splunk HEC、OTLP/HTTP、Syslog(RFC5424)、Datadog（纯 Go，无新依赖）。
