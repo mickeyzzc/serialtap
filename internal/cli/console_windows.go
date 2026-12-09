@@ -38,10 +38,16 @@ func attachParentConsole() {
 	if r, _, _ := procAttachConsole.Call(uintptr(attachParentProcess)); r == 0 {
 		return
 	}
-	if f, err := os.OpenFile("CONOUT$", os.O_RDWR, 0); err == nil {
-		os.Stdout, os.Stderr = f, f
+	// 只在标准流无效时重绑（GUI 子系统无控制台且未重定向）：重定向到文件/
+	// 管道的句柄是有效的，覆盖成 CONOUT$ 会把输出吞进控制台（实测丢输出）。
+	if _, err := os.Stdout.Stat(); err != nil {
+		if f, err := os.OpenFile("CONOUT$", os.O_RDWR, 0); err == nil {
+			os.Stdout, os.Stderr = f, f
+		}
 	}
-	if f, err := os.OpenFile("CONIN$", os.O_RDONLY, 0); err == nil {
-		os.Stdin = f
+	if _, err := os.Stdin.Stat(); err != nil {
+		if f, err := os.OpenFile("CONIN$", os.O_RDONLY, 0); err == nil {
+			os.Stdin = f
+		}
 	}
 }
