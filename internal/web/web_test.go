@@ -312,7 +312,7 @@ func TestIndexServed(t *testing.T) {
 }
 
 // TestPanelAssetsServed: 拆模块后的资源路由——CSS/JS 独立提供且 no-store
-//（旧模块不能被浏览器缓存端出来），不存在的模块与非 .js 路径一律 404。
+// （旧模块不能被浏览器缓存端出来），不存在的模块与非 .js 路径一律 404。
 func TestPanelAssetsServed(t *testing.T) {
 	_, ts, _ := newTestServer(t)
 	for _, c := range []struct{ path, ctype string }{

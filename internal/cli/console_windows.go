@@ -18,8 +18,8 @@ func setupConsole() {
 }
 
 var (
-	kernel32           = windows.NewLazySystemDLL("kernel32.dll")
-	procAttachConsole  = kernel32.NewProc("AttachConsole")
+	kernel32          = windows.NewLazySystemDLL("kernel32.dll")
+	procAttachConsole = kernel32.NewProc("AttachConsole")
 )
 
 // attachParentConsole: 接入父进程（终端）的控制台。

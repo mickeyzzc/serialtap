@@ -269,7 +269,7 @@ func (s *Server) handlePanelCSS(w http.ResponseWriter, r *http.Request) {
 }
 
 // handlePanelJS: /panel/{name}.js 模块资源。只认嵌入目录里的 .js 文件名
-//（不接受子路径/穿越；不存在即 404）。
+// （不接受子路径/穿越；不存在即 404）。
 func (s *Server) handlePanelJS(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/panel/")
 	if name == "" || strings.ContainsAny(name, "/\\") || !strings.HasSuffix(name, ".js") {
