@@ -170,16 +170,23 @@ serialtap resume [RE] [--sock PATH] [--root DIR]
 守护进程在运行时，命令走控制 socket（立即生效，文件语义相同）；不在时
 直接编辑 `PAUSED` 文件（守护进程之后启动会照常读取）。
 
-## `proxy RE` —— 透明 USB 代理
+## `proxy RE` —— 透明 USB 代理 / 网络串口桥
 
 ```
-serialtap proxy RE [--stop] [--sock PATH]
+serialtap proxy RE [--stop] [--listen ADDR] [--token T] [--sock PATH]
 ```
 
 为匹配设备各开一个 **TCP 端点透传串口**：业务程序把端点当串口用（telnet /
 自有 TCP 客户端 / socat 转 PTY），对设备而言与直连无异，**期间采集照常**
 （透传数据同时落全量日志）。`--stop` 停止匹配设备的透传。高频遥测可用配置
 `proxy_tap_exclude`（行正则）剔除出全量日志。
+
+网络串口桥（#93）：默认端点只听 `127.0.0.1:0`（本机业务程序）。加
+`--listen`（如 `:7788`）即对局域网开放，远程主机可拨此端点读写串口；
+`--token` 启用接入令牌——客户端连上后须**先发送一行令牌**（以换行结束，
+5 秒内），验证通过后的余量字节原样入桥（业务首包不丢）。令牌以恒定时间
+比较校验，且绝不写入日志。安全提示：该 TCP 流**不加密**，跨不可信网络请
+改走 mesh 隧道（`--peer`，PSK 加密）；`--peer` 与 `--listen/--token` 互斥。
 
 ## `release RE` —— 临时让口
 

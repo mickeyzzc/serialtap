@@ -257,3 +257,103 @@ func TestProxySessionClosedOnDeviceRemoval(t *testing.T) {
 		}
 	}
 }
+
+// 网络串口桥（#93）：令牌鉴权 + 握手余量字节直通设备。
+func TestProxyBridgeTokenAuth(t *testing.T) {
+	d, fp, _ := proxyHarness(t, "")
+
+	ep, devName, devKey, err := d.ProxyStartBridge("proxdev", "", "sekrit")
+	if err != nil {
+		t.Fatalf("ProxyStartBridge: %v", err)
+	}
+	if devName != "proxdev" || devKey != "keyP" {
+		t.Fatalf("ProxyStartBridge 应回报端点所属设备: name=%q key=%q", devName, devKey)
+	}
+
+	// 错误令牌：连接被拒（读到 EOF），不占单客户端名额
+	bad, err := net.Dial("tcp", ep)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if _, err := bad.Write([]byte("wrong\n")); err != nil {
+		t.Fatalf("写令牌: %v", err)
+	}
+	bad.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := bad.Read(make([]byte, 16)); err == nil {
+		t.Fatal("错误令牌应被拒绝（连接关闭）")
+	}
+	_ = bad.Close()
+
+	// 正确令牌 + 同包余量业务字节：握手余量应原样写往串口（首包不丢）
+	good, err := net.Dial("tcp", ep)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer good.Close()
+	if _, err := good.Write([]byte("sekrit\n{\"cmd\":\"ping\"}\n")); err != nil {
+		t.Fatalf("写令牌+业务: %v", err)
+	}
+	testutil.WaitFor(t, 3*time.Second, func() bool {
+		fp.Mu.Lock()
+		defer fp.Mu.Unlock()
+		for _, w := range fp.Written {
+			if strings.Contains(string(w), "\"cmd\":\"ping\"") {
+				return true
+			}
+		}
+		return false
+	}, "握手余量业务字节未写往串口")
+
+	// 设备 → 客户端镜像照常
+	injectDev(t, fp, "#S1 3 300 -52 ef\n")
+	good.SetReadDeadline(time.Now().Add(3 * time.Second))
+	line, err := bufio.NewReader(good).ReadString('\n')
+	if err != nil {
+		t.Fatalf("读镜像: %v", err)
+	}
+	if strings.TrimSpace(line) != "#S1 3 300 -52 ef" {
+		t.Fatalf("镜像内容错误: %q", line)
+	}
+}
+
+// 网络串口桥（#93）：缺省 listen = 回环；重复开桥复用端点且令牌热更新。
+func TestProxyBridgeListenAndTokenUpdate(t *testing.T) {
+	d, _, _ := proxyHarness(t, "")
+
+	ep, _, _, err := d.ProxyStartBridge("proxdev", "", "")
+	if err != nil {
+		t.Fatalf("缺省 listen 开桥: %v", err)
+	}
+	if !strings.HasPrefix(ep, "127.0.0.1:") {
+		t.Fatalf("缺省 listen 应为 127.0.0.1 回环端点，得到 %q", ep)
+	}
+
+	// 复用端点 + 令牌热更新（空 → t2）
+	ep2, _, _, err := d.ProxyStartBridge("proxdev", "", "t2")
+	if err != nil || ep2 != ep {
+		t.Fatalf("重复开桥应复用端点: ep2=%q ep=%q err=%v", ep2, ep, err)
+	}
+	bad, err := net.Dial("tcp", ep2)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if _, err := bad.Write([]byte("sekrit\n")); err != nil { // 旧令牌（开桥时无令牌，此行即旧"令牌"）
+		t.Fatalf("写旧令牌: %v", err)
+	}
+	bad.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := bad.Read(make([]byte, 16)); err == nil {
+		t.Fatal("令牌热更新后旧凭据应被拒")
+	}
+	_ = bad.Close()
+
+	// 新令牌放行
+	good, err := net.Dial("tcp", ep2)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer good.Close()
+	if _, err := good.Write([]byte("t2\n")); err != nil {
+		t.Fatalf("写新令牌: %v", err)
+	}
+	waitProxyAttached(t, d)
+}

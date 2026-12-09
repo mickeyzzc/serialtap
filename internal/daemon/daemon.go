@@ -25,26 +25,27 @@ import (
 
 // daemon: run 命令的可测核心。每 tick 枚举设备、起停采集器、热重载暂停清单。
 type daemon struct {
-	cfg        config.Config
-	excl       []*regexp.Regexp
-	eng        *signature.SignatureEngine
-	pause      *pause.PauseState
-	pauseMTime time.Time
-	selfName   string                       // 节点名（fleet 文档 UpdatedBy）
-	sinks      atomic.Pointer[sink.Manager] // 日志外发（fleet 可热替换；Tap 非阻塞）
-	fleetMu    sync.Mutex                   // 串行化 fleet 应用/清除
-	fleetRT    atomic.Pointer[fleetRuntime] // 已编译的 fleet 热配置（nil = 用基线）
-	collectors map[string]*collector.Collector
-	namesUsed  map[string]bool
-	prevInst   map[string]string // 名 → "key\x00tty"：同名牌换实例 = 物理板更换（换板事件）
-	misses     map[string]int    // key → 连续未见拍数（移除去抖，见 removeMissTicks）
-	enum       func() ([]device.DeviceInfo, error)
-	logf       func(format string, args ...any)
-	wg         sync.WaitGroup // 采集器 Run 协程追踪（shutdown 等待，防泄漏）
-	mu         sync.Mutex     // 保护 releases
-	releases   map[string]releaseSpec
-	proxyMu    sync.Mutex              // 保护 proxies
-	proxies    map[string]net.Listener // 设备 key → 透传监听（见 proxy.go）
+	cfg         config.Config
+	excl        []*regexp.Regexp
+	eng         *signature.SignatureEngine
+	pause       *pause.PauseState
+	pauseMTime  time.Time
+	selfName    string                       // 节点名（fleet 文档 UpdatedBy）
+	sinks       atomic.Pointer[sink.Manager] // 日志外发（fleet 可热替换；Tap 非阻塞）
+	fleetMu     sync.Mutex                   // 串行化 fleet 应用/清除
+	fleetRT     atomic.Pointer[fleetRuntime] // 已编译的 fleet 热配置（nil = 用基线）
+	collectors  map[string]*collector.Collector
+	namesUsed   map[string]bool
+	prevInst    map[string]string // 名 → "key\x00tty"：同名牌换实例 = 物理板更换（换板事件）
+	misses      map[string]int    // key → 连续未见拍数（移除去抖，见 removeMissTicks）
+	enum        func() ([]device.DeviceInfo, error)
+	logf        func(format string, args ...any)
+	wg          sync.WaitGroup // 采集器 Run 协程追踪（shutdown 等待，防泄漏）
+	mu          sync.Mutex     // 保护 releases
+	releases    map[string]releaseSpec
+	proxyMu     sync.Mutex              // 保护 proxies / proxyTokens
+	proxies     map[string]net.Listener // 设备 key → 透传监听（见 proxy.go）
+	proxyTokens map[string]string       // 设备 key → 网络串口桥接入令牌（空 = 免鉴权；令牌本体绝不入日志）
 	// opMu 串行化 Flash/Release/ResumeAll（TryLock fail-fast，见 flash.go）
 	opMu sync.Mutex
 	// colMu 保护 collectors/namesUsed/prevInst/misses。Tick（watch 协程，托盘
@@ -111,18 +112,19 @@ func New(cfg config.Config, excl []*regexp.Regexp,
 		self, _ = os.Hostname()
 	}
 	d := &daemon{
-		cfg:        cfg,
-		excl:       excl,
-		eng:        signature.New(cfg.ExtraSigs),
-		pause:      pfile,
-		pauseMTime: mtime,
-		selfName:   self,
-		collectors: map[string]*collector.Collector{},
-		namesUsed:  map[string]bool{},
-		prevInst:   map[string]string{},
-		misses:     map[string]int{},
-		proxies:    map[string]net.Listener{},
-		logf:       logf,
+		cfg:         cfg,
+		excl:        excl,
+		eng:         signature.New(cfg.ExtraSigs),
+		pause:       pfile,
+		pauseMTime:  mtime,
+		selfName:    self,
+		collectors:  map[string]*collector.Collector{},
+		namesUsed:   map[string]bool{},
+		prevInst:    map[string]string{},
+		misses:      map[string]int{},
+		proxies:     map[string]net.Listener{},
+		proxyTokens: map[string]string{},
+		logf:        logf,
 	}
 	d.sinks.Store(sk)
 	if enum == nil {

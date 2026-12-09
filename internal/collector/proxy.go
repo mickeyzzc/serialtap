@@ -38,6 +38,13 @@ func (c *Collector) setPortWriter(p Port) {
 // AttachProxy: 挂接一个代理客户端（单客户端语义：已挂接时返回错误）。
 // 调用方负责 accept 循环；本方法起 客户端→设备 泵协程。
 func (c *Collector) AttachProxy(conn net.Conn) error {
+	return c.AttachProxyWith(conn, nil)
+}
+
+// AttachProxyWith: 同 AttachProxy，但 initial 是接入握手阶段已读入、
+// 尚未消费的字节（网络串口桥令牌首行之后的余量），泵会先把它写入设备
+// ——握手不能吃掉业务的首包。并发下挂接仍互斥（单客户端）。
+func (c *Collector) AttachProxyWith(conn net.Conn, initial []byte) error {
 	c.proxyMu.Lock()
 	defer c.proxyMu.Unlock()
 	if c.proxyConn != nil {
@@ -45,7 +52,7 @@ func (c *Collector) AttachProxy(conn net.Conn) error {
 	}
 	c.proxyConn = conn
 	c.event("proxy: 客户端接入 (%s)", conn.RemoteAddr())
-	go c.proxyPump(conn)
+	go c.proxyPump(conn, initial)
 	return nil
 }
 
@@ -76,7 +83,7 @@ func (c *Collector) ProxyAddr() string {
 // （端口暂时不在（让口/重开间隙）时写入失败同样摘除，客户端重连即可）。
 // tap：该方向字节同样按行落盘（"> " 前缀标记方向，与板子回显区分），
 // 使透传会话双向均可观测；剔除正则与落盘口径与设备方向一致。
-func (c *Collector) proxyPump(conn net.Conn) {
+func (c *Collector) proxyPump(conn net.Conn, initial []byte) {
 	buf := make([]byte, 4096)
 	var asm lineAssembler
 	defer func() { // 摘除时残余半行照常落盘（零丢失口径）
@@ -84,6 +91,19 @@ func (c *Collector) proxyPump(conn net.Conn) {
 			_ = c.w.WriteLine("> …partial " + t)
 		}
 	}()
+	// 握手余量先行（令牌之后的业务首包），与后续读到的字节同路处理
+	if len(initial) > 0 {
+		for _, line := range asm.feed(initial) {
+			if !c.proxyTapDrop(line) {
+				_ = c.w.WriteLine("> " + line)
+			}
+		}
+		if err := c.writeToPort(initial); err != nil {
+			c.event("proxy: 端口写入失败: %v", err)
+			c.DetachProxy()
+			return
+		}
+	}
 	for {
 		n, err := conn.Read(buf)
 		if n > 0 {
