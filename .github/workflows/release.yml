@@ -69,8 +69,10 @@ jobs:
         run: |
           VER="${GITHUB_REF_NAME#v}"
           mkdir -p dist packaging/windows
+          # -H=windowsgui：GUI 子系统，双击/自启/托盘绝不弹控制台窗口；
+          # 从终端使用 CLI 时程序自行 AttachConsole 到父控制台（见 console_windows.go）
           CGO_ENABLED=0 GOARCH=amd64 go build -trimpath \
-            -ldflags "-s -w -X github.com/mickeyzzc/serialtap/internal/cli.Version=${VER}" \
+            -ldflags "-s -w -H=windowsgui -X github.com/mickeyzzc/serialtap/internal/cli.Version=${VER}" \
             -o packaging/windows/serialtap.exe .
           cp assets/logo/icon.ico packaging/windows/
           choco install innosetup --no-progress -y
