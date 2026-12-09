@@ -37,11 +37,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-26-intel 而非 macos-latest：macos-latest 现指向 macOS 26 arm64，
-        # 免费 arm64 机群高峰期排队 15 分钟拿不到 runner 即被取消
-        # （2026-12-07 连续 5 次；macos-26 arm64 同池同样排队）；intel x64 机群
-        # 竞争小。Go 测试与 cgo 托盘编译均与架构无关。
-        os: [ubuntu-latest, windows-latest, macos-26-intel]
+        # 不含 macOS：免费 macOS runner 排队不可控（arm64/x64 都等过 15min+ 被取消），
+        # 曾因此卡住整个 PR。darwin 的构建验证交给下面的 darwin 交叉编译
+        # （无 cgo 分支）与 release 流水线的真 macOS 构建（cgo 托盘）。
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -50,12 +49,13 @@ jobs:
           go-version-file: go.mod
       - run: go test -count=1 ./...
 
-  # 纯 Go 交叉编译冒烟（linux/windows）；darwin 需 cgo，由上面 macos 原生测试覆盖
+  # 纯 Go 交叉编译冒烟（linux/windows/darwin）；darwin 的 cgo 托盘（systray）
+  # 无法在 Linux 上交叉编译，由 release 流水线的 macOS 构建覆盖。
   build:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        goos: [linux, windows]
+        goos: [linux, windows, darwin]
         goarch: [amd64, arm64]
         exclude:
           - goos: windows

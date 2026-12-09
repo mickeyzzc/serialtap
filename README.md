@@ -18,24 +18,27 @@ uploading images and flashing — can be done from a browser.
 
 ## Screenshots
 
-The bilingual panel (EN/中文) below runs live on a multi-node bench — devices
-across PCs over mesh, everything from one page (full tour in the
-[tutorial](docs/en/tutorial.md)):
+The bilingual panel (EN/中文) below runs live on a multi-node bench (full tour
+in the [tutorial](docs/en/tutorial.md)):
 
-| Dashboard — devices, KPIs & running config | Logs — 5 panes incl. remote mesh devices |
+| Overview — problem center, health & events | Devices — table, batch bar & per-device debugging |
 | --- | --- |
-| ![dashboard](docs/images/panel-dashboard.png) | ![logs](docs/images/panel-logs.png) |
+| ![overview](docs/images/panel-overview.png) | ![devices](docs/images/panel-devices.png) |
 
-| Waveforms — named channels across the fleet | Flash dialog — image or IDF build, drag & drop |
+| Logs — multi-device workbench | Waveforms — named channels across the fleet |
 | --- | --- |
-| ![waveform](docs/images/panel-waveform.png) | ![flash](docs/images/panel-flash.png) |
+| ![logs](docs/images/panel-logs.png) | ![waveform](docs/images/panel-waveform.png) |
 
-| Device identity — evidence-backed facts | Mesh — the whole fleet on one page |
+| Flash dialog — image or IDF build, drag & drop | Config at a glance |
 | --- | --- |
-| ![identity](docs/images/panel-identity.png) | ![mesh](docs/images/panel-mesh.png) |
+| ![flash](docs/images/panel-flash.png) | ![config](docs/images/panel-config.png) |
 
-> Live captures from a real bench; hostnames, paths and network identifiers
-> in them are masked.
+| Getting started — install, devices, problem center |
+| --- |
+| ![guide](docs/images/panel-onboard.png) |
+
+> Live captures from a real bench; hostnames, paths, device names and network
+> identifiers in them are masked.
 
 ## Features
 
@@ -156,55 +159,53 @@ Linux has no tray (systray needs libappindicator) — use the web panel instead.
 **http://127.0.0.1:8801/**, `--web off` to disable) — everything the daemon
 sees, plus every operation:
 
-- **Three-view navigation**: logs first — the multi-device workbench the panel
-  opens on — then waveforms, then the dashboard (fleet-health overview,
-  opened on demand; `#logs`/`#wave`/`#dash` deep-link)
-- **Dashboard**: KPI strip (devices, collecting, total throughput, unhealthy
-  boards, events in the last 30 min, mesh nodes online) + device cards + a
-  30-minute event timeline + mesh peer management — whole-fleet health on one
-  screen; boards silent >5 min or with ≥3 reopens count as unhealthy (red)
-- **Device cards**: state (collecting/paused/suspended/flashing), proxy-session
-  badge, live write rate (log-size delta), full/event log sizes and total
-  retention usage, plus an **identity line** (chip/model/fw, IP·SSID masked
-  by default)
-- **Automatic device identity**: boards identify themselves the moment they
-  are plugged in — passive facts extraction from the log stream (chip family,
-  reset reason, PSRAM, channel, IP, SSID; persisted per device), a full facts
-  table with evidence lines and origins behind the identity line, one-click
-  deep identify via esptool (chip revision/MAC/flash size; resets the board),
-  and a `#DEV model=.. fw=..` firmware self-descriptor line with top
-  precedence. Identity rides the mesh status aggregation — remote boards
-  show the same
-- **Multi-device logs (the landing workbench)**: tick any number of boards
-  (mesh remotes included) and watch them together — **side-by-side** panes
-  (each header carries quick actions: pause/resume, soft reconnect, flash —
-  local and remote alike) or a **merged** stream interleaved by timestamp
-  with per-device colored tags and a per-device quota so chatty boards cannot
-  flush quiet ones out; regex/substring search + highlight works across
-  devices; export the buffered logs of every selected board. SSE tailing
+- **Four-view navigation**: **Overview** opens first (what needs attention),
+  then **Devices** (management & debugging), **Logs** (the multi-device
+  workbench) and **Waveforms**; `#overview`/`#devices`/`#logs`/`#wave`
+  deep-link
+- **Problem center (Overview)**: one actionable list across the fleet —
+  daemon unreachable, devices silent >5 min, ≥3 reconnects, paused or released
+  ports, boards that never sent a byte, mesh nodes offline, pending pairing
+  requests, crashes/errors in the last 30 minutes. Every entry carries
+  severity, a one-line explanation, an evidence line (device, port, timing,
+  raw error) and one-click actions (view logs, reopen, resume, approve pairing,
+  jump to the scene); the Open-issues KPI counts critical + warning only.
+  Beside it: health KPIs, the 30-minute event timeline, mesh topology and
+  runtime config
+- **Devices**: a searchable, state-filterable table of local and mesh-remote
+  boards; ticking rows reveals the batch bar (batch flash, pause/resume,
+  reopen, release 5 min, proxy, USB reset, export logs). A row opens the detail
+  pane: identity facts with evidence lines and origins (passive extraction,
+  firmware self-report, deep esptool probe), a live log tail and every
+  per-device action
+- **Batch flashing**: selected devices are grouped by owning node and flashed
+  group by group (one flash job at a time); "all devices on the node" uses the
+  daemon's all=true path
+- **Getting started**: the first visit opens a four-step guide (daemon,
+  devices, live logs, problem center) with live checks; reopen it from Guide
+  in the header. The Overview keeps a Quick-start checklist with the same state
+- **Multi-device logs**: tick any number of boards (mesh remotes included) and
+  watch them together — **side-by-side** panes (each header carries quick
+  actions: pause/resume, soft reconnect, flash) or a **merged** stream
+  interleaved by timestamp with per-device colored tags and a per-device quota
+  so chatty boards cannot flush quiet ones out; regex/substring search +
+  highlight across devices; export every selected board's buffer. SSE tailing
   (700 ms incremental pushes, follows day and size rotation)
 - **Multi-device waveforms**: every board is sampled continuously in the
   background (switching views or selection never loses data) — the **grid**
-  shows one live scope per board on one screen, and "大图" (detail view) opens
-  single-board analysis (freeze, hover crosshair readout, advanced regex
-  extraction, CSV export); zero-config auto-recognition of telemetry lines
-  (`key=value` and numeric tokens — when the line *starts* with key=value,
-  every token is a channel)
+  shows one live scope per board, and the detail view opens single-board
+  analysis (freeze, hover crosshair readout, advanced regex extraction, CSV
+  export); zero-config auto-recognition of telemetry lines (`key=value` and
+  numeric tokens)
 - **Recent events**: signature hits (reset banner, Guru Meditation, WDT…) +
   collector lifecycle + proxy-flash history, grouped per device, matched lines
   highlighted
-- **Operations — full coverage**: per-device pause/resume, proxy start/stop,
-  port yield (5 min), serial soft reconnect, USB reset (UAC confirm), and
-  **flashing from the browser** — drag & drop images+offsets (or a
-  `flasher_args.json`) and watch esptool progress stream back over SSE.
-  Frequent actions sit one click away on device cards; diagnostics live in a
-  per-card "more" menu. No CLI needed for any of it.
-- **Config at a glance**: the header ⚙ button (and a dashboard side panel)
+- **Config at a glance**: the header ⚙ button (and the Overview side panel)
   shows the effective runtime config read-only — log root/baud/poll, rotation
-  & retention, flash orchestration (esptool/timeout), event signatures,
-  naming & exclude rules, mesh (the key only as a SHA-256 fingerprint).
-  Served by `GET /api/config`; changing values still means editing
-  `config.json` and restarting the daemon.
+  & retention, flash orchestration (esptool/timeout), event signatures, naming
+  & exclude rules, mesh (the key only as a SHA-256 fingerprint). Served by
+  `GET /api/config`; changing values still means editing `config.json` and
+  restarting the daemon.
 
 The panel is read-only display + forwarding of the existing ctl operations
 through the **same handler path** as the control socket — it introduces no
