@@ -165,7 +165,10 @@ func TestAggregateStatusTimeoutReleasesConn(t *testing.T) {
 	for _, ps := range agg {
 		if ps.Addr == ln.Addr().String() {
 			found = true
-			if ps.State != "offline" || !strings.Contains(ps.Err, "超时") {
+			// 超时可能命中两条路径：整体截止（"超时"）或读截止
+			// （"响应中断: … i/o timeout"）——慢 runner 上读截止先到
+			// （2026-12-09 macos-26-intel 连续复现），语义同为楔死超时
+			if ps.State != "offline" || (!strings.Contains(ps.Err, "超时") && !strings.Contains(ps.Err, "i/o timeout")) {
 				t.Fatalf("楔死 peer 必须超时 offline: %+v", ps)
 			}
 		}
