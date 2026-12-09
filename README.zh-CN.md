@@ -71,7 +71,8 @@
   `list`/`status`/`logs --json` 与现成的 agent skill（只有 shell 的 agent 可用）
 - **中心日志外发**：把每行/事件镜像到 Loki、VictoriaLogs、Elasticsearch/
   OpenSearch、Graylog（GELF）、Splunk HEC、OTLP/HTTP、Syslog（RFC5424）或
-  Datadog——异步、有界队列、按后端退避重试，采集永不阻塞在网络 IO 上
+  Datadog——异步、有界队列、按后端退避重试，采集永不阻塞在网络 IO 上。
+  单点配置后 `serialtap fleet push` 同步全网
 - **纯 Go 静态二进制**：无 CGO（macOS 托盘可选开）、无 libudev 依赖，vendor
   已含全部依赖，离线可构建，交叉编译即拷即用
 - **三平台**：Linux / macOS / Windows 全功能可用（平台差异见下节），
@@ -299,6 +300,7 @@ Windows 上是 `serialtap.exe list`（设备形如 `COM3`）、单口采集 `ser
 | `decode-backtrace LOG` | `Backtrace:` 地址帧 addr2line 解码 |
 | `logs [RE]` | 读取归档日志：各设备最新文件尾部（`--lines`、`--grep`、`--kind serial\|events`）、`--files` 清单、`--json` |
 | `mcp` | 以 MCP（stdio）服务向 AI agent 暴露只读调研工具 |
+| `fleet status/set/push/clear` | 全网共享热配置：sinks、签名追加、透传剔除、排除、命名（`--json`；`push` 同步到所有在线节点） |
 | `mesh status [--json]` | **mesh 聚合视图**：LAN 上全部 peer 节点（广播发现 + 静态种子）的状态/延迟/板子 |
 | `mesh keygen` | 生成 mesh 预共享密钥口令（粘进每台机器的 config；密钥永不进日志/beacon） |
 | `mesh pair` | **配对总览**：待授权敲门（同密钥节点请求链接）/已授权/已拒绝 |

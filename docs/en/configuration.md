@@ -127,3 +127,26 @@ signature wins. Note: offline `analyze` uses only the built-in set.
 
 The key is the device directory name (the log's parent directory). The
 `--elf` flag overrides the mapping for a single run.
+
+## Fleet configuration (hot keys)
+
+`serialtap fleet` can change a subset of this file's keys at runtime on every
+mesh node, from one node:
+
+```bash
+serialtap fleet set --file fleet.json   # apply + persist locally
+serialtap fleet push                    # sync to every online node
+serialtap fleet status --json            # what is in effect right now
+serialtap fleet clear --push             # back to config.json everywhere
+```
+
+The overlay lives at `<root>/.fleet-config.json` (0600) and, when present,
+**overrides** these keys in `config.json` at startup:
+
+`sinks`, `signatures_extra`, `proxy_tap_exclude`, `exclude`, `names`
+
+Everything else (serial timing, rotation/retention, mesh identity, web
+address, paths) still requires editing `config.json` and restarting the
+daemon. The fleet document is authoritative — omitted keys are empty, there
+is no per-key merge. Nodes with `mesh_access: ro` reject fleet writes from
+remote nodes (reads via `fleet status` are allowed).

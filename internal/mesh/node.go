@@ -514,7 +514,7 @@ func (n *Node) handleReq(ch *Channel, payload []byte) error {
 			file = &fileRef{Token: token, Name: filepath.Base(p), Size: fi.Size()}
 		}
 	}
-	if n.readOnly() && !accessReadable(req.Cmd) {
+	if n.readOnly() && !accessReadable(req) {
 		// 只读接入：远端写命令在此咽喉统一拒绝（业务 handler 根本不被触达）
 		resp := ctl.Response{OK: false, Error: "节点以只读模式接入（mesh_access=ro），写命令被拒: " + req.Cmd}
 		_ = ch.Send(ftResp, mustJSON(respFrame{ID: rf.ID, Resp: &resp}))
@@ -543,8 +543,15 @@ func (n *Node) accessLabel() string {
 }
 
 // accessReadable: ro 模式下仍放行的读命令（日志尾随走独立帧不在此列）。
-func accessReadable(cmd string) bool {
-	return cmd == "status" || cmd == "facts"
+// fleet 只有 get 是读；set/clear 与其它写命令一样在 ro 节点被拒。
+func accessReadable(req ctl.Request) bool {
+	switch req.Cmd {
+	case "status", "facts":
+		return true
+	case "fleet":
+		return req.Action == "" || req.Action == "get"
+	}
+	return false
 }
 
 // —— 客户端 ——

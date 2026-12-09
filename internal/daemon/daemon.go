@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mickeyzzc/serialtap/internal/collector"
@@ -29,7 +30,10 @@ type daemon struct {
 	eng        *signature.SignatureEngine
 	pause      *pause.PauseState
 	pauseMTime time.Time
-	sinks      *sink.Manager // 日志外发（可选；Tap 非阻塞）
+	selfName   string                       // 节点名（fleet 文档 UpdatedBy）
+	sinks      atomic.Pointer[sink.Manager] // 日志外发（fleet 可热替换；Tap 非阻塞）
+	fleetMu    sync.Mutex                   // 串行化 fleet 应用/清除
+	fleetRT    atomic.Pointer[fleetRuntime] // 已编译的 fleet 热配置（nil = 用基线）
 	collectors map[string]*collector.Collector
 	namesUsed  map[string]bool
 	prevInst   map[string]string // 名 → "key\x00tty"：同名牌换实例 = 物理板更换（换板事件）
@@ -93,9 +97,6 @@ func New(cfg config.Config, excl []*regexp.Regexp,
 	if logf == nil {
 		logf = discardLog
 	}
-	if enum == nil {
-		enum = func() ([]device.DeviceInfo, error) { return device.Enumerate(excl, cfg.Names) }
-	}
 	pfile, mtime, err := pause.LoadPauseFile(cfg.Root)
 	if err != nil {
 		return nil, err
@@ -105,21 +106,43 @@ func New(cfg config.Config, excl []*regexp.Regexp,
 	if err != nil {
 		return nil, err
 	}
-	return &daemon{
+	self := cfg.MeshName
+	if self == "" {
+		self, _ = os.Hostname()
+	}
+	d := &daemon{
 		cfg:        cfg,
 		excl:       excl,
 		eng:        signature.New(cfg.ExtraSigs),
 		pause:      pfile,
 		pauseMTime: mtime,
-		sinks:      sk,
+		selfName:   self,
 		collectors: map[string]*collector.Collector{},
 		namesUsed:  map[string]bool{},
 		prevInst:   map[string]string{},
 		misses:     map[string]int{},
 		proxies:    map[string]net.Listener{},
-		enum:       enum,
 		logf:       logf,
-	}, nil
+	}
+	d.sinks.Store(sk)
+	if enum == nil {
+		enum = func() ([]device.DeviceInfo, error) {
+			return device.Enumerate(d.currentExcl(), d.currentNames())
+		}
+	}
+	d.enum = enum
+	// fleet 覆盖配置：启动即生效。文件损坏/内容非法时忽略（保留文件供排查），
+	// 不让一个坏覆盖文档把守护挡在门外。
+	if st, err := config.LoadFleet(cfg.Root); err != nil {
+		logf("[fleet] 覆盖配置无效（已忽略）: %v", err)
+	} else if st != nil {
+		if err := d.loadFleetState(st); err != nil {
+			logf("[fleet] 覆盖配置应用失败（已忽略，保留文件）: %v", err)
+		} else {
+			logf("[fleet] 已加载覆盖配置 rev=%s by=%s（%s）", st.Rev, st.UpdatedBy, config.FleetPath(cfg.Root))
+		}
+	}
+	return d, nil
 }
 
 // Facts: 匹配设备的全量身份事实合并（ctl facts 命令 / 面板详情表）。
@@ -192,9 +215,9 @@ func (d *daemon) Tick() {
 			d.logf("[watch] 建目录失败 %s: %v", name, err)
 			continue
 		}
-		// 日志外发 tap：非阻塞入队；未配置 sinks 时返回 nil（零开销）
-		w.SetTap(d.sinks.Tap(name))
-		c := collector.NewCollector(inf, d.cfg, w, d.eng, d.pause, d.logf)
+		// 日志外发 tap：非阻塞入队；fleet 热切换后自动指向新目标
+		w.SetTap(d.tapFor(name))
+		c := collector.NewCollector(inf, d.effectiveCfg(), w, d.eng, d.pause, d.logf)
 		d.collectors[inf.Key] = c
 		// 换板检测：同名牌下的实例 key 变了 = 物理板被换过（同型号板共享内置
 		// 名，如两只乐鑫原生 USB-JTAG 都叫 esp32s3-jtag——不写这条事件的
@@ -282,7 +305,9 @@ func (d *daemon) Shutdown() {
 		d.logf("[watch] Shutdown 兜底：采集器 30s 未全部退出，放弃等待继续退出")
 	}
 	// 采集器停了再收尾外发：把已入队的日志尽量发完（有界）
-	d.sinks.Close()
+	if m := d.sinks.Load(); m != nil {
+		m.Close()
+	}
 }
 
 // Collectors: 当前活跃采集器数量（巡检/测试用）。

@@ -117,3 +117,24 @@ serialtap 用一个 JSON 文件配置。仓库根目录带了一份带注释的�
 ```
 
 键是设备目录名（即日志的父目录名）。`--elf` 参数可对单次运行覆盖该映射。
+
+## Fleet 热配置
+
+`serialtap fleet` 可以从一个节点在运行期修改全网节点的部分配置键：
+
+```bash
+serialtap fleet set --file fleet.json   # 本机应用并持久化
+serialtap fleet push                    # 同步到所有在线节点
+serialtap fleet status --json            # 查看当前生效值
+serialtap fleet clear --push             # 全网恢复 config.json 基线
+```
+
+覆盖文档位于 `<root>/.fleet-config.json`（0600），存在时启动即**覆盖**
+`config.json` 中的这些键：
+
+`sinks`、`signatures_extra`、`proxy_tap_exclude`、`exclude`、`names`
+
+其余配置（串口时序、轮转/保留期、mesh 身份、Web 地址、路径等）仍需修改
+`config.json` 并重启守护进程。fleet 文档是权威值——缺省键即空，不做逐键
+合并。`mesh_access: ro` 的节点会拒绝远端发来的 fleet 写操作（`fleet status`
+读取仍允许）。

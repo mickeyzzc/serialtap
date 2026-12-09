@@ -86,6 +86,11 @@ func usage() {
                                          （经 proxy 透传通道；写入以 > 前缀落档审计）
   serialtap status                       查看守护进程与设备实时状态
       [--json]                            （JSON 输出，供脚本/AI agent 消费）
+  serialtap fleet status [--json]       查看热配置（sinks/签名追加/透传剔除/排除/命名）
+  serialtap fleet set --file F          应用并持久化热配置（重启后仍生效，全节点可同步）
+  serialtap fleet push [--file F]       把热配置推送到全部在线 mesh 节点
+      [--peer N]                         （--file 先在本机应用；--peer 指定单点）
+  serialtap fleet clear [--push]        清除覆盖配置，恢复 config.json 基线
   serialtap mesh status [--json]         mesh 多机互联：聚合显示全部 peer 节点与其设备
   serialtap logs [RE] [--lines N]        读取各设备最近日志（省略 RE=全部设备）
       [--grep RE] [--files] [--json]       --files 只列日志文件；--grep 过滤行
@@ -94,7 +99,7 @@ func usage() {
   serialtap mesh keygen                  生成 mesh 预共享密钥口令（配到每台 PC 的 config）
   serialtap mesh forward <peer> <RE>     为 peer 上的设备开本地透传隧道端点
   —— 所有控制命令（status/flash/pause/resume/release/proxy/reopen/reset/
-     info/partitions/nvs/dump/at）加 --peer <节点> 即远程执行：目标在别的 PC，
+     info/partitions/nvs/dump/at/fleet）加 --peer <节点> 即远程执行：目标在别的 PC，
      flash 镜像自动从本机加密上传，dump 产物自动取回本机 ——
   serialtap version
 
@@ -174,6 +179,8 @@ func Run(args []string) int {
 		err = cmdDecodeCLI(args[1:])
 	case "status":
 		err = cmdStatus(args[1:])
+	case "fleet":
+		err = cmdFleet(args[1:])
 	case "proxy":
 		err = cmdProxy(args[1:])
 	case "release":
@@ -318,6 +325,8 @@ func cmdRun(args []string) error {
 		switch req.Cmd {
 		case "status":
 			respond(ctl.Response{OK: true, Devices: d.Status()})
+		case "fleet":
+			handleFleet(d, req, respond)
 		case "facts":
 			fs, err := d.Facts(req.Pattern)
 			if err != nil {
@@ -710,6 +719,13 @@ func cmdAttach(args []string) error {
 	cfg, err := loadCfgMerged(*cfgPath, *root, *baud)
 	if err != nil {
 		return err
+	}
+	// fleet 覆盖（与 run 一致：sinks/签名/透传剔除/排除/命名）
+	if st, ferr := config.LoadFleet(cfg.Root); ferr != nil {
+		stdoutLog("[fleet] 覆盖配置无效（已忽略）: %v", ferr)
+	} else if st != nil {
+		st.Config.Apply(&cfg)
+		stdoutLog("[fleet] 已加载覆盖配置 rev=%s by=%s", st.Rev, st.UpdatedBy)
 	}
 	devName := *name
 	if devName == "" {

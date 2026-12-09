@@ -169,3 +169,25 @@ func TestAccessReadWriteUploadWorks(t *testing.T) {
 		t.Fatalf("上传 ack 应携带落盘路径: %q", p)
 	}
 }
+
+// ro 接入门禁：fleet 的读动作放行，写动作与其它命令一样被拒。
+func TestAccessReadable(t *testing.T) {
+	cases := []struct {
+		req  ctl.Request
+		want bool
+	}{
+		{ctl.Request{Cmd: "status"}, true},
+		{ctl.Request{Cmd: "facts"}, true},
+		{ctl.Request{Cmd: "fleet"}, true},
+		{ctl.Request{Cmd: "fleet", Action: "get"}, true},
+		{ctl.Request{Cmd: "fleet", Action: "set"}, false},
+		{ctl.Request{Cmd: "fleet", Action: "clear"}, false},
+		{ctl.Request{Cmd: "flash"}, false},
+		{ctl.Request{Cmd: "pause"}, false},
+	}
+	for _, c := range cases {
+		if got := accessReadable(c.req); got != c.want {
+			t.Fatalf("accessReadable(%+v) = %v, want %v", c.req, got, c.want)
+		}
+	}
+}

@@ -47,10 +47,22 @@ type SignatureEngine struct {
 // New: 默认签名 + 配置追加（追加项名字 extra-N）。
 // 单条正则编译失败只跳过该条（不让守护进程死在一条坏正则上）。
 func New(extra []string) *SignatureEngine {
-	e := &SignatureEngine{}
+	return &SignatureEngine{sigs: buildSigs(extra)}
+}
+
+// Reload: 按新的 extra 重建签名表（fleet 热配置用；与 Match 并发安全）。
+func (e *SignatureEngine) Reload(extra []string) {
+	sigs := buildSigs(extra)
+	e.mu.Lock()
+	e.sigs = sigs
+	e.mu.Unlock()
+}
+
+func buildSigs(extra []string) []compiledSig {
+	var sigs []compiledSig
 	for _, d := range defaultSigs {
 		if re, err := compileSig(d.pattern, d.insens); err == nil {
-			e.sigs = append(e.sigs, compiledSig{re: re, name: d.name})
+			sigs = append(sigs, compiledSig{re: re, name: d.name})
 		}
 	}
 	for i, p := range extra {
@@ -58,10 +70,10 @@ func New(extra []string) *SignatureEngine {
 			continue
 		}
 		if re, err := compileSig(p, false); err == nil {
-			e.sigs = append(e.sigs, compiledSig{re: re, name: fmt.Sprintf("extra-%d", i)})
+			sigs = append(sigs, compiledSig{re: re, name: fmt.Sprintf("extra-%d", i)})
 		}
 	}
-	return e
+	return sigs
 }
 
 func compileSig(pattern string, insens bool) (*regexp.Regexp, error) {

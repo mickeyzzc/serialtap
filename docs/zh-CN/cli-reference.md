@@ -303,6 +303,39 @@ serialtap decode-backtrace LOG [--elf F] [--addr2line BIN] [--config F]
   `xtensa-esp32{,s3}-elf-addr2line` / `riscv32-esp-elf-addr2line` →
   `~/.espressif/tools/` 下 glob（取最新匹配）
 
+## `fleet ...` —— 全网共享的热配置
+
+```
+serialtap fleet status [--json] [--sock S]
+serialtap fleet set --file F [--sock S]
+serialtap fleet push [--file F] [--peer NODE] [--sock S]
+serialtap fleet clear [--push] [--sock S]
+```
+
+一台配置，全网生效。fleet 文档只包含**运行期可改、无需重开串口**的配置：
+
+| 键 | 作用 |
+|---|---|
+| `sinks` | 日志外发目标（重建 worker，旧队列先冲刷） |
+| `signatures_extra` | 事件签名引擎（原地重建） |
+| `proxy_tap_exclude` | 透传期间不落全量日志的行正则（在跑采集器同步更新） |
+| `exclude` | 热插拔枚举使用的设备排除正则 |
+| `names` | by-id → 设备目录命名规则 |
+
+其余（`baud`、`dtr_hold`、`silent_reopen_s`、轮转/保留期、mesh 身份、
+`web_addr` 等）需要重启守护，故意不纳入 fleet。
+
+- `status` 打印当前生效文档、版本（`sha256` 前缀）与来源（覆盖文档或
+  `config.json`）；`--json` 输出 `{"config","rev","by","at"}`
+- `set` 应用并持久化到 `<root>/.fleet-config.json`（0600），启动时加载并
+  **覆盖** `config.json` 的同名键
+- `push` 把当前文档（或 `--file`，先在本机应用）推给所有在线 mesh 节点，
+  `--peer` 可指定单个（名字/ID 前缀）。`mesh_access: ro` 的节点拒绝写入；
+  旧版 serialtap 会明确报「不支持」，不会假装成功
+- `clear` 删除覆盖文档、恢复 `config.json` 基线；`--push` 同时清除所有在线节点
+
+文档是权威值：缺省键即空（`sinks` 为空 = 关闭外发），不做逐键合并。
+
 ## `logs [RE]` —— 读取归档日志
 
 ```

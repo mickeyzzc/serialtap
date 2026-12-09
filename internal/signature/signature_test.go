@@ -56,3 +56,23 @@ func TestNamesAndEmptyLine(t *testing.T) {
 		t.Fatal("空行不该命中")
 	}
 }
+
+// Reload: fleet 热更新签名表——新 extra 生效、旧 extra 移除、坏正则跳过。
+func TestReload(t *testing.T) {
+	e := New(nil)
+	if _, ok := e.Match("NO-SOI"); ok {
+		t.Fatal("未配置不应命中")
+	}
+	e.Reload([]string{"NO-SOI"})
+	if sig, ok := e.Match("NO-SOI x"); !ok || sig != "extra-0" {
+		t.Fatalf("reload 后应命中 extra-0: %q %v", sig, ok)
+	}
+	e.Reload(nil)
+	if _, ok := e.Match("NO-SOI"); ok {
+		t.Fatal("清除后不应再命中")
+	}
+	e.Reload([]string{"("}) // 坏正则跳过，不 panic、默认表仍在
+	if _, ok := e.Match("rst:0x1 (POWERON_RESET)"); !ok {
+		t.Fatal("默认签名应保留")
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mickeyzzc/serialtap/internal/board"
+	"github.com/mickeyzzc/serialtap/internal/config"
 	"github.com/mickeyzzc/serialtap/internal/flash"
 )
 
@@ -29,15 +30,16 @@ func sunPathLimit() int {
 
 // Request: 客户端请求（一行 JSON）。
 type Request struct {
-	Cmd       string      `json:"cmd"`                  // status | pause | resume | release | flash | proxy | reopen | reset | mesh
-	Pattern   string      `json:"pattern,omitempty"`    // 设备匹配正则（tty/name/key/by-id 任一）
-	Peer      string      `json:"peer,omitempty"`       // mesh 远端节点（名字/ID/唯一前缀/host:port）——非空 = 本地守护经 mesh 转发到该节点执行
-	ForMs     int64       `json:"for_ms,omitempty"`     // release: 限时自动回采
-	UntilIdle bool        `json:"until_idle,omitempty"` // release: 端口空闲后自动回采
-	Spec      flash.Spec  `json:"spec,omitempty"`       // flash: 刷写参数
-	Action    string      `json:"action,omitempty"`     // proxy: start | stop
-	All       bool        `json:"all,omitempty"`        // flash/reopen/reset/board: 模式匹配多台仍逐台执行（默认拒绝，防误伤在测设备）
-	Board     *board.Spec `json:"board,omitempty"`      // board: 读侧操作（info/partitions/nvs/dump）
+	Cmd       string              `json:"cmd"`                  // status | pause | resume | release | flash | proxy | reopen | reset | mesh
+	Pattern   string              `json:"pattern,omitempty"`    // 设备匹配正则（tty/name/key/by-id 任一）
+	Peer      string              `json:"peer,omitempty"`       // mesh 远端节点（名字/ID/唯一前缀/host:port）——非空 = 本地守护经 mesh 转发到该节点执行
+	ForMs     int64               `json:"for_ms,omitempty"`     // release: 限时自动回采
+	UntilIdle bool                `json:"until_idle,omitempty"` // release: 端口空闲后自动回采
+	Spec      flash.Spec          `json:"spec,omitempty"`       // flash: 刷写参数
+	Action    string              `json:"action,omitempty"`     // proxy: start | stop；fleet: get | set | clear
+	All       bool                `json:"all,omitempty"`        // flash/reopen/reset/board: 模式匹配多台仍逐台执行（默认拒绝，防误伤在测设备）
+	Board     *board.Spec         `json:"board,omitempty"`      // board: 读侧操作（info/partitions/nvs/dump）
+	Fleet     *config.FleetConfig `json:"fleet,omitempty"`      // fleet set: 下发的热配置文档
 }
 
 // DevState: status 返回的设备状态。
@@ -83,6 +85,10 @@ type Response struct {
 	DeviceKey string                `json:"device_key,omitempty"`
 	Facts     map[string]facts.Fact `json:"facts,omitempty"`  // facts: 全量身份事实（含证据行）
 	Access    string                `json:"access,omitempty"` // status 响应携带的本节点接入模式（ro/rw）——mesh 聚合透传
+	Fleet     *config.FleetConfig   `json:"fleet,omitempty"`  // fleet: 当前热配置
+	FleetRev  string                `json:"fleet_rev,omitempty"`
+	FleetBy   string                `json:"fleet_by,omitempty"`
+	FleetAt   int64                 `json:"fleet_at,omitempty"` // UnixMilli
 }
 
 // Handler: 请求处理。respond 可多次调用（flash 流式输出），最后一次带总结性状态。
