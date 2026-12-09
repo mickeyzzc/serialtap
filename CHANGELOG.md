@@ -6,6 +6,13 @@
   更高对比度与统一圆角/阴影）、头部状态与操作分组、工具条分隔与图标化搜索、
   窗格/卡片/KPI/波形/弹窗统一视觉语言、移动端 375px 无横向溢出。功能、
   元素 id、`data-a` 契约与 i18n 词典完全不变（交互回归全绿）。
+- feat(fleet): **全网热配置**——`serialtap fleet status|set|push|clear`：一处配置
+  经 mesh 同步到所有节点并即时生效，覆盖 `sinks`（日志外发）、
+  `signatures_extra`、`proxy_tap_exclude`、`exclude`、`names`。覆盖文档存
+  `<root>/.fleet-config.json`（0600；启动加载且优先于 config.json）。
+  守护侧原子热切换：sink 队列冲刷、签名引擎重建、在跑采集器更新、枚举规则
+  即时生效，全程不重开串口。`push` 逐节点转发并汇总结果（ro 节点拒写，
+  旧版本明确报不支持，不假装成功）。
 - feat(sink): **日志外发到中心日志系统**——`sinks` 配置数组把每一行/事件
   异步镜像到 Loki、VictoriaLogs、Elasticsearch/OpenSearch、Graylog(GELF)、
   Splunk HEC、OTLP/HTTP、Syslog(RFC5424)、Datadog（纯 Go，无新依赖）。

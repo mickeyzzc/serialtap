@@ -135,14 +135,20 @@ func (c *Collector) proxyOut(b []byte) {
 
 // proxyTapDrop: 透传会话激活期间，命中 proxy_tap_exclude 的行不落
 // 全量日志（防高频遥测刷盘）。无会话或未配置时恒 false。
+// SetProxyTapExclude: 热更新透传期间不落盘的行正则（fleet 配置用；nil = 不过滤）。
+func (c *Collector) SetProxyTapExclude(re *regexp.Regexp) {
+	c.tapExcl.Store(re)
+}
+
 func (c *Collector) proxyTapDrop(line string) bool {
 	c.proxyMu.Lock()
 	active := c.proxyConn != nil
 	c.proxyMu.Unlock()
-	if !active || c.tapExcl == nil {
+	ex := c.tapExcl.Load()
+	if !active || ex == nil {
 		return false
 	}
-	return c.tapExcl.MatchString(line)
+	return ex.MatchString(line)
 }
 
 // compileTapExclude: 编译配置的透传剔除正则（坏正则忽略并告警）。

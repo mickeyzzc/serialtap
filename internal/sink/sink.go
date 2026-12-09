@@ -79,12 +79,21 @@ func (m *Manager) Tap(device string) func(channel, line string, at time.Time) {
 		return nil
 	}
 	return func(channel, line string, at time.Time) {
-		for _, w := range m.workers {
-			if !w.wants(channel) {
-				continue
-			}
-			w.enqueue(Record{Time: at, Device: device, Channel: channel, Message: line})
+		m.Forward(device, channel, line, at)
+	}
+}
+
+// Forward: 把一条日志分发给所有目标（Tap 的底层实现；运行期热切换
+// Manager 时直接按当前实例调用，无需重建回调）。
+func (m *Manager) Forward(device, channel, line string, at time.Time) {
+	if m == nil {
+		return
+	}
+	for _, w := range m.workers {
+		if !w.wants(channel) {
+			continue
 		}
+		w.enqueue(Record{Time: at, Device: device, Channel: channel, Message: line})
 	}
 }
 

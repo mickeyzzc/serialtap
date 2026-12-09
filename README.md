@@ -90,7 +90,8 @@ across PCs over mesh, everything from one page (full tour in the
 - **Central log shipping**: mirror every captured line/event to Loki,
   VictoriaLogs, Elasticsearch/OpenSearch, Graylog (GELF), Splunk HEC,
   OTLP/HTTP, Syslog (RFC5424) or Datadog — asynchronous with bounded queues
-  and per-backend retry; capture never blocks on the network
+  and per-backend retry; capture never blocks on the network. Configure once
+  and sync the whole fleet with `serialtap fleet push`
 - **Pure Go static binary**: no CGO (except the opt-in macOS tray), no
   libudev, everything vendored — builds offline, cross-compiles trivially
 - **Three platforms**: full functionality on Linux / macOS / Windows (see the
@@ -365,6 +366,7 @@ are always CGO-free static builds. On Windows it's `serialtap.exe list`
 | `decode-backtrace LOG` | Decode `Backtrace:` address frames via addr2line |
 | `logs [RE]` | Read archived logs: tail of each device's newest file (`--lines`, `--grep`, `--kind serial\|events`), `--files` inventory, `--json` |
 | `mcp` | Run an MCP (stdio) server exposing the read-only investigation tools to AI agents |
+| `fleet status/set/push/clear` | Hot config shared across the mesh: sinks, signature extras, proxy tap exclude, exclude, names (`--json`; `push` syncs to every online node) |
 | `mesh status [--json]` | **Mesh aggregate view**: every peer node on the LAN (discovered or static) with state, latency, and its boards |
 | `mesh keygen` | Generate a mesh pre-shared key passphrase (paste into every machine's config; the key never enters logs or beacons) |
 | `mesh pair` | **Pairing overview**: pending knocks (same-key nodes asking to link), approved peers, revoked peers |

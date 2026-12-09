@@ -332,6 +332,45 @@ Extracts every `Backtrace:` line's address frames (`pc:sp` pairs plus the
   `xtensa-esp32{,s3}-elf-addr2line` / `riscv32-esp-elf-addr2line` on PATH →
   glob under `~/.espressif/tools/` (newest match)
 
+## `fleet ...` — hot configuration shared across the fleet
+
+```
+serialtap fleet status [--json] [--sock S]
+serialtap fleet set --file F [--sock S]
+serialtap fleet push [--file F] [--peer NODE] [--sock S]
+serialtap fleet clear [--push] [--sock S]
+```
+
+One node configures, every node applies. The fleet document carries only
+settings that can change at runtime without reopening the serial port:
+
+| Key | Effect |
+|---|---|
+| `sinks` | log shipping targets (rebuilds the sink workers, old queue is flushed) |
+| `signatures_extra` | event signature engine (rebuilt in place) |
+| `proxy_tap_exclude` | per-line regex dropped from the full log during proxy sessions (live collectors updated too) |
+| `exclude` | device exclusion regexes used by the hot-plug enumerator |
+| `names` | by-id → device-name rules |
+
+Everything else (`baud`, `dtr_hold`, `silent_reopen_s`, rotation/retention,
+mesh identity, `web_addr`, …) needs a daemon restart and is deliberately not
+part of the fleet document.
+
+- `status` prints the effective document, its revision (`sha256` prefix) and
+  whether it comes from the overlay or `config.json`; `--json` is the same as
+  `{"config","rev","by","at"}`.
+- `set` applies and persists to `<root>/.fleet-config.json` (0600), which is
+  loaded at startup and **overrides** the same keys in `config.json`.
+- `push` sends the current document (or `--file`, applied locally first) to
+  every online mesh peer, or the one matched by `--peer` (name / id prefix).
+  Nodes with `mesh_access: ro` refuse the write; old serialtap versions are
+  reported as unsupported instead of silently pretending success.
+- `clear` removes the overlay and restores the `config.json` baseline; `--push`
+  clears every online peer too.
+
+The document is authoritative: omitted keys are empty (an empty `sinks` array
+disables shipping), it is not merged key by key.
+
 ## `logs [RE]` — read archived logs
 
 ```

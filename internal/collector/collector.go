@@ -88,11 +88,11 @@ type Collector struct {
 	writeFail bool
 
 	// 透传桥状态（见 proxy.go）
-	proxyMu    sync.Mutex       // 保护 proxyConn
-	proxyConn  net.Conn         // 当前代理客户端（单客户端，nil = 无会话）
-	portWriter atomic.Value     // func([]byte) error —— 端口写入口
-	tapExcl    *regexp.Regexp   // 透传期间不落盘的行（proxy_tap_exclude）
-	dtrHold    []*regexp.Regexp // open 后保持 DTR+RTS 断言的设备（dtr_hold；见 open 点注释）
+	proxyMu    sync.Mutex                    // 保护 proxyConn
+	proxyConn  net.Conn                      // 当前代理客户端（单客户端，nil = 无会话）
+	portWriter atomic.Value                  // func([]byte) error —— 端口写入口
+	tapExcl    atomic.Pointer[regexp.Regexp] // 透传期间不落盘的行（proxy_tap_exclude；fleet 可热更新）
+	dtrHold    []*regexp.Regexp              // open 后保持 DTR+RTS 断言的设备（dtr_hold；见 open 点注释）
 }
 
 func NewCollector(dev device.DeviceInfo, cfg config.Config, w *logstore.DeviceWriter,
@@ -104,8 +104,10 @@ func NewCollector(dev device.DeviceInfo, cfg config.Config, w *logstore.DeviceWr
 		dev: dev, cfg: cfg, w: w, sigs: sigs, pause: p,
 		stdlog: stdlog, stop: make(chan struct{}),
 		facts:   facts.Open(w.Dir()),
-		tapExcl: compileTapExclude(cfg.ProxyTapExclude, stdlog),
 		dtrHold: compileDTRHold(cfg.DTRHold, stdlog),
+	}
+	if re := compileTapExclude(cfg.ProxyTapExclude, stdlog); re != nil {
+		c.tapExcl.Store(re)
 	}
 	c.facts.SeedFromLog(256 << 10) // 从既有日志末尾回灌：重启即有身份摘要
 	return c
