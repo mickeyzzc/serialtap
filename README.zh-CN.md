@@ -70,8 +70,9 @@
   设备/守护状态/mesh 状态/日志清单/尾部/正则检索/签名汇总，另有
   `list`/`status`/`logs --json` 与现成的 agent skill（只有 shell 的 agent 可用）
 - **中心日志外发**：把每行/事件镜像到 Loki、VictoriaLogs、Elasticsearch/
-  OpenSearch、Graylog（GELF）、Splunk HEC、OTLP/HTTP、Syslog（RFC5424）或
-  Datadog——异步、有界队列、按后端退避重试，采集永不阻塞在网络 IO 上。
+  OpenSearch、Graylog（GELF）、Splunk HEC、OTLP/HTTP、Syslog（RFC5424）、
+  Datadog，外加 Prometheus 指标导出（拉 `/metrics` 或 Pushgateway）——
+  异步、有界队列、按后端退避重试，采集永不阻塞在网络 IO 上。
   单点配置后 `serialtap fleet push` 同步全网
 - **纯 Go 静态二进制**：无 CGO（macOS 托盘可选开）、无 libudev 依赖，vendor
   已含全部依赖，离线可构建，交叉编译即拷即用

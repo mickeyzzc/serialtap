@@ -30,8 +30,9 @@ serialtap 可以把采集到的每一行和每个事件镜像到一个或多个�
 
 | 字段 | 类型 | 默认 | 含义 |
 |---|---|---|---|
-| `type` | string | — | `loki` \| `victorialogs` \| `elasticsearch` \| `graylog` \| `splunk-hec` \| `otlp-http` \| `syslog` \| `datadog` |
-| `url` | string | — | 服务基地址（syslog 为 `host:port` 或 `udp://host:port` / `tcp://host:port`）。已含完整端点路径的 URL 原样使用 |
+| `type` | string | — | `loki` \| `victorialogs` \| `elasticsearch` \| `graylog` \| `splunk-hec` \| `otlp-http` \| `syslog` \| `datadog` \| `prometheus` |
+| `url` | string | — | 服务基地址（syslog 为 `host:port` 或 `udp://host:port` / `tcp://host:port`；prometheus 为 Pushgateway 基地址）。已含完整端点路径的 URL 原样使用 |
+| `listen` | string | `""` | prometheus 拉模式：本机 `/metrics` 监听地址（如 `127.0.0.1:9109`）。与 `url` 同时配置时 `url`（推模式）优先 |
 | `network` | string | `udp` | syslog 传输：`udp` \| `tcp`（TCP 用换行分帧，RFC6587 non-transparent） |
 | `index` | string | `serialtap` | Elasticsearch 索引 |
 | `token` | string | `""` | Splunk HEC token / Datadog API key |
@@ -124,6 +125,48 @@ facility `user`；串口流 severity `info`（PRI 14），事件流 `warning`
 
 POST 到 `https://http-intake.logs.datadoghq.com/api/v2/logs`（或自定义
 `url`），带 `DD-API-KEY`。
+
+### Prometheus
+
+指标导出（issue #92）：只导出**计数器**（行数 / 字节数，按 `device` ×
+`channel` 维度），不含行内容——行内容外发请用上面其它后端。两种形态
+二选一：
+
+拉模式（常规用法，Prometheus 主动抓）：
+
+```json
+{ "type": "prometheus", "listen": "127.0.0.1:9109", "labels": { "env": "bench" } }
+```
+
+本机起 `/metrics` 端点（任意路径都响应），Prometheus 抓取配置：
+
+```yaml
+scrape_configs:
+  - job_name: serialtap
+    static_configs:
+      - targets: ["采集机:9109"]
+```
+
+推模式（Pushgateway，`url` 优先于 `listen`）：
+
+```json
+{ "type": "prometheus", "url": "http://pushgateway:9091" }
+```
+
+按批把**累计快照** POST 到
+`<url>/metrics/job/serialtap/instance/<主机名>`（Pushgateway 语义为
+后值覆盖前值，推累计值而非增量）。job 固定 `serialtap`，`instance`
+用主机名区分多台采集机。
+
+暴露的指标：
+
+| 指标 | 类型 | 标签 | 含义 |
+|---|---|---|---|
+| `serialtap_lines_total` | counter | `device`, `channel` + `labels` | 转发的行数 |
+| `serialtap_bytes_total` | counter | `device`, `channel` + `labels` | 转发的字节数 |
+
+`events` 通道关闭（`events: false`）时对应行不计入。与其它后端共用
+worker 骨架：拉模式下 Send 只是原子累加，永不阻塞采集。
 
 ## 运维注意
 
