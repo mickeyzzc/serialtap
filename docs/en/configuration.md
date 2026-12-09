@@ -48,6 +48,7 @@ serialtap is configured by a single JSON file. An annotated example ships in
 | `mesh_peers` | []string | `[]` | Static seed peers (`"host:port"`), for AP-isolated or routed networks where broadcast discovery fails; discovery still runs in parallel. Identity is learned on first successful handshake. |
 | `mesh_auto_approve` | bool | `false` | Pairing auto-approve. `false` (default): a same-key node that connects is *knocking* — its operations are refused until `serialtap mesh approve <id>` (or the panel's ✓); approvals persist in `<root>/.mesh-peers.json`. `true`: key-only trust, every same-key node is let in without prompts (the pre-pairing behavior). |
 | `dtr_hold` | [string] | `[]` | Device regexes (any of tty / key / by-id / name) that keep DTR+RTS **asserted** after open. Default releases both for every device — CH340 wires RTS to EN and ESP native USB-JTAG has DTR/RTS reset semantics; pico-sdk (RP2040) USB CDC however gates all stdio output on DTR ("host listening"), so a released DTR makes the firmware silently drop output (verified on rp2040-zero, 2026-09-27). Bad regexes are skipped with a warning. |
+| `sinks` | [{type, …}] | `[]` | Mirror captured lines/events to central log systems (Loki, VictoriaLogs, Elasticsearch, Graylog, Splunk, OTLP, Syslog, Datadog). Asynchronous and bounded — capture never blocks. See [log-sinks.md](log-sinks.md). |
 
 ## Device naming
 

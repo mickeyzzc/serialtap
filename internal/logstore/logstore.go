@@ -37,7 +37,10 @@ type DeviceWriter struct {
 	serialSuffix   int
 	eventsSuffix   int
 	eventsMaxBytes int64 // events 通道大小轮转阈值（默认同 maxBytes）
-	closed         bool  // Close 后拒绝一切写入——否则 ensureDayLocked 会把
+	// tap 可选：每行落盘后的转发回调（sink 分发）。契约：非阻塞。
+	// 在锁内调用以保证行序，但不能做慢操作（入队即返回）。
+	tap    func(channel, line string, at time.Time)
+	closed bool // Close 后拒绝一切写入——否则 ensureDayLocked 会把
 	// 文件重新打开且再无人关闭：fd 泄漏 + Windows 上被占文件让留存清扫
 	// 静默删不掉（Flash 进行中拔板后 LogEvent 落在已 Close 的 writer 上，
 	// #58）
@@ -54,6 +57,14 @@ func NewDeviceWriter(root, name string, maxMB int) (*DeviceWriter, error) {
 
 func (w *DeviceWriter) Dir() string  { return filepath.Join(w.root, w.name) }
 func (w *DeviceWriter) Name() string { return w.name }
+
+// SetTap: 安装行级转发回调（nil = 关闭）。回调在写锁内按行序调用，
+// 实现必须非阻塞（sink 队列满时丢弃，见 internal/sink）。
+func (w *DeviceWriter) SetTap(tap func(channel, line string, at time.Time)) {
+	w.mu.Lock()
+	w.tap = tap
+	w.mu.Unlock()
+}
 
 // FileName: 单通道日志文件名（kind-YYYYMMDD[.NNN].log）。导出是给跨包消费
 // 方对齐命名用的——cli/selftest 的文件扫描正则以它做契约测试（issue #53）。
@@ -144,6 +155,10 @@ func (w *DeviceWriter) WriteLine(line string) error {
 	}
 	n, err := fmt.Fprintf(w.serialF, "[%s] %s\n", Stamp(now), line)
 	w.serialSize += int64(n)
+	if w.tap != nil {
+		// 落盘失败也转发：磁盘坏掉时远端日志系统反而是唯一留痕
+		w.tap("serial", line, now)
+	}
 	return err
 }
 
@@ -173,6 +188,9 @@ func (w *DeviceWriter) WriteEvent(line string) error {
 	}
 	n, err := fmt.Fprintf(w.eventsF, "[%s] %s\n", Stamp(now), line)
 	w.eventsSize += int64(n)
+	if w.tap != nil {
+		w.tap("events", line, now)
+	}
 	return err
 }
 

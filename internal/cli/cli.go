@@ -34,6 +34,7 @@ import (
 	"github.com/mickeyzzc/serialtap/internal/mesh"
 	"github.com/mickeyzzc/serialtap/internal/pause"
 	"github.com/mickeyzzc/serialtap/internal/signature"
+	"github.com/mickeyzzc/serialtap/internal/sink"
 	"github.com/mickeyzzc/serialtap/internal/tray"
 	"github.com/mickeyzzc/serialtap/internal/web"
 )
@@ -723,6 +724,13 @@ func cmdAttach(args []string) error {
 		return err
 	}
 	dev := device.DeviceInfo{Tty: tty, Key: "attach:" + tty, Name: device.SanitizeName(devName)}
+	// 日志外发（可选）：attach 是前台单口模式，同样接线并在退出时冲刷
+	sk, err := sink.New(cfg.Sinks, stdoutLog)
+	if err != nil {
+		return err
+	}
+	defer sk.Close()
+	w.SetTap(sk.Tap(dev.Name))
 	c := collector.NewCollector(dev, cfg, w, signature.New(cfg.ExtraSigs), pause, stdoutLog)
 
 	sigCh := make(chan os.Signal, 1)

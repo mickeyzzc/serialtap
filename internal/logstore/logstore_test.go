@@ -192,3 +192,48 @@ func TestClosedWriterRejectsWrites(t *testing.T) {
 		t.Fatalf("Close 后不应新增文件: %v", entries)
 	}
 }
+
+// Tap: 行级转发回调（sink 分发接点）必须收到两条通道的原始行 + 时间，
+// 且 SetTap(nil) 后立即停止。
+func TestTapForwardsBothChannels(t *testing.T) {
+	w, err := NewDeviceWriter(t.TempDir(), "tapdev", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+
+	type hit struct {
+		channel, line string
+		at            time.Time
+	}
+	var hits []hit
+	w.SetTap(func(channel, line string, at time.Time) {
+		hits = append(hits, hit{channel, line, at})
+	})
+	if err := w.WriteLine("raw serial line"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.WriteEvent("[sig] event line"); err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("hits = %+v", hits)
+	}
+	if hits[0].channel != "serial" || hits[0].line != "raw serial line" {
+		t.Fatalf("serial hit = %+v", hits[0])
+	}
+	if hits[1].channel != "events" || hits[1].line != "[sig] event line" {
+		t.Fatalf("events hit = %+v", hits[1])
+	}
+	if hits[0].at.IsZero() || hits[1].at.Before(hits[0].at) {
+		t.Fatalf("timestamps = %v %v", hits[0].at, hits[1].at)
+	}
+
+	w.SetTap(nil)
+	if err := w.WriteLine("ignored"); err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("nil tap 后仍有回调: %+v", hits)
+	}
+}

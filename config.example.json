@@ -30,5 +30,6 @@
   "mesh_access": "rw",
   "mesh_announce_s": 5,
   "mesh_peers": [],
-  "mesh_auto_approve": false
+  "mesh_auto_approve": false,
+  "sinks": []
 }
