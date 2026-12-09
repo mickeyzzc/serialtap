@@ -10,6 +10,14 @@
   端点所有权/单客户端/tap 剔除/断线摘除语义全部不变；`--peer` mesh
   隧道路径不受影响（与 `--listen/--token` 互斥，防呆报错）。TCP 流
   不加密，跨不可信网络请走 mesh。见 `docs/{en,zh-CN}/cli-reference.md`。
+- feat(sink): **Prometheus 指标导出（#92）**——`sinks` 新增 `prometheus`
+  后端：拉模式（`listen` 本机起 `/metrics` 端点供抓取）或推模式（`url`
+  指向 Pushgateway，按批 POST 累计快照）。指标为计数器
+  `serialtap_lines_total` / `serialtap_bytes_total`（`device`×`channel` +
+  静态 `labels`），不含行内容——行内容外发用其它后端。复用 sink worker
+  有界队列/批量骨架：拉模式 Send 纯原子累加，采集零阻塞；worker 停止
+  时经 `io.Closer` 关停监听。纯 Go 零新依赖。配置与指标说明见
+  `docs/{en,zh-CN}/log-sinks.md`。
 - redesign(web): **面板 UI 全面重做**——新设计系统（更大的字号阶梯、间距节奏、
   更高对比度与统一圆角/阴影）、头部状态与操作分组、工具条分隔与图标化搜索、
   窗格/卡片/KPI/波形/弹窗统一视觉语言、移动端 375px 无横向溢出。功能、
