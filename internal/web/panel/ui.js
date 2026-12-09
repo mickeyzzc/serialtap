@@ -64,10 +64,14 @@ export function toast(msg, ok){
 
 const CMD_LABEL = {pause:t("暂停"), resume:t("恢复"), proxy:t("代理"), release:t("让口"), reopen:t("软重连"), reset:"USB " + t("重置"),
   "mesh-approve":t("配对批准"), "mesh-revoke":t("配对拒绝")};
-export function cmd(c, pattern, action, extra){
-  fetch("/api/cmd", {method:"POST", headers:{"Content-Type":"application/json"},
+// cmdRaw: 命令通道的原样 Promise（批量操作用：自己汇总结果，不逐条弹 toast）。
+export function cmdRaw(c, pattern, action, extra){
+  return fetch("/api/cmd", {method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify(Object.assign({cmd:c, pattern:pattern||"", action:action||""}, extra||{}))}
-  ).then(r=>r.json()).then(j=>{
+  ).then(r=>r.json());
+}
+export function cmd(c, pattern, action, extra){
+  return cmdRaw(c, pattern, action, extra).then(j=>{
     if (!j.ok) { toast("✗ " + (CMD_LABEL[c]||c) + t("失败:") + " " + (j.error||t("未知")), false); return; }
     let label = CMD_LABEL[c] || c;
     if (c==="proxy") label = action==="stop" ? t("代理已停止") : t("代理已启动") + (j.endpoint?" "+j.endpoint:"");
@@ -75,5 +79,6 @@ export function cmd(c, pattern, action, extra){
     if (c==="release") label = t("已让口 5 分钟（到期自动回采）");
     toast("✓ " + label, true);
     setTimeout(pollStatus, 300);
-  }).catch(e=>toast(t("✗ 请求失败:") + " "+e, false));
+    return j;
+  }).catch(e=>{ toast(t("✗ 请求失败:") + " "+e, false); return {ok:false, error:String(e)}; });
 }

@@ -78,3 +78,16 @@ export let mesh = {enabled:false, peers:[]};
 export const setMesh = v => { mesh = v; };
 export let meshPending = [];   // 待授权配对请求（mesh-pair 查询）
 export const setMeshPending = v => { meshPending = v; };
+
+// —— 面板健康与设备页交互态 ——
+// daemonOK: 最近一次 /api/status 是否成功（问题中心据此区分"守护挂了"与"设备异常"）
+export let daemonOK = true;
+export const setDaemonOK = v => { daemonOK = v; };
+// devSel: 设备页勾选集（会话内；批量操作的作用对象）
+export const devSel = new Set();
+// detailDev: 设备页展开详情的设备键（null = 收起）
+export let detailDev = null;
+export const setDetailDev = v => { detailDev = v; };
+// issuesCount: 问题中心当前待处理数（bad+warn），KPI 与引导共用
+export let issuesCount = 0;
+export const setIssuesCount = v => { issuesCount = v; };

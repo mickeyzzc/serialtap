@@ -2,7 +2,7 @@
 
 import { $, esc, t, HIT } from "./core.js";
 import { setEvStats } from "./store.js";
-import { updateKpis } from "./dash.js";
+import { updateKpis } from "./overview.js";
 
 // —— 事件时间线（仪表盘）：30 分钟窗口内每设备一行泳道，签名命中彩色刻度，
 // 悬停看原文；同一份数据顺带统计 KPI 事件数 ——

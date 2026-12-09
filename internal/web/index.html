@@ -12,9 +12,10 @@
   <svg class="logo" width="26" height="26" viewBox="0 0 100 100" aria-hidden="true"><rect x="2" y="2" width="96" height="96" rx="22" fill="#0F172A"/><path d="M14 32 H28 V52 H42 V32 H56 V52 H70 V32 H86" fill="none" stroke="#E2E8F0" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 52 V76" fill="none" stroke="#2DD4BF" stroke-width="8" stroke-linecap="round"/><circle cx="49" cy="82" r="6.5" fill="#2DD4BF"/></svg>
   <h1>serialtap · 观测面板</h1>
   <nav id="views" class="seg">
-    <span class="nv on" data-v="logs">日志</span>
+    <span class="nv on" data-v="overview">总览</span>
+    <span class="nv" data-v="devices">设备</span>
+    <span class="nv" data-v="logs">日志</span>
     <span class="nv" data-v="wave">波形</span>
-    <span class="nv" data-v="dash">仪表盘</span>
   </nav>
   <span id="hdRight">
     <span class="hdgroup">
@@ -24,29 +25,30 @@
     <span id="toast" aria-live="polite"></span>
     <span class="hdgroup hdacts">
       <button class="btn" id="btnConfig" title="查看运行配置（只读速览：日志/刷机/mesh/签名）">⚙ <span class="cfglbl">配置</span></button>
+      <button class="btn" id="btnGuide" title="使用引导：首次安装、接入设备、认识问题中心">◎ <span class="cfglbl">指南</span></button>
       <button class="btn" id="btnLang" title="切换语言 · Switch language">EN</button>
-      <button class="btn" id="btnHelp" title="帮助 · 教程（仪表盘/多机日志/波形/提取）">?</button>
+      <button class="btn" id="btnHelp" title="帮助 · 教程（总览/设备/日志/波形）">?</button>
     </span>
   </span>
 </header>
 <main>
 
-<!-- ═══ 视图三：仪表盘 —— 全网健康总览 + 运行配置速览（按需查看）═══ -->
-<section id="view-dash" class="hidden">
-    <div class="kpis">
+<!-- ═══ 视图一：总览 —— 问题中心 + 健康 KPI + 事件 + 快速上手 ═══ -->
+<section id="view-overview">
+    <div id="hero" class="hero hidden"></div>
+    <div class="kpis" id="kpis">
       <div class="kpi click" id="kDevK"><div class="n" id="kDev">0</div><div class="l">接入设备 · 全网</div></div>
       <div class="kpi click" id="kColK"><div class="n" id="kCol">0</div><div class="l">采集中 · 全网</div></div>
       <div class="kpi" id="kRateK" title="只统计本机接入的设备；远程节点速率可在其面板查看"><div class="n num" id="kRate">0</div><div class="l">本机吞吐 B/s</div></div>
-      <div class="kpi" id="kBadK" title=""><div class="n" id="kBad">0</div><div class="l">异常设备 · 全网</div></div>
-      <div class="kpi click" id="kEvK" title=""><div class="n num" id="kEv">0</div><div class="l">事件 · 近30min · 本机</div></div>
+      <div class="kpi click" id="kIssueK"><div class="n" id="kIssues">0</div><div class="l">待处理问题</div></div>
+      <div class="kpi click" id="kEvK"><div class="n num" id="kEv">0</div><div class="l">事件 · 近 30 分钟</div></div>
       <div class="kpi hidden click" id="kMeshK"><div class="n num" id="kMesh">0/0</div><div class="l">mesh 节点在线</div></div>
     </div>
-    <div id="cards"><div id="nodata">暂无设备接入</div></div>
-    <div class="dashgrid">
-      <div class="panel">
-        <div class="hd"><span class="t">事件</span><span class="dim sub">本机设备 · 签名命中 · 生命周期 · 刷机</span></div>
-        <div id="tl"><div class="dim" style="padding:4px 0">暂无事件</div></div>
-        <div id="events"></div>
+    <div class="ovgrid">
+      <div class="panel" id="issuesPanel">
+        <div class="hd"><span class="t">问题中心</span><span class="dim sub" id="issueSum">守护 · 设备 · mesh · 事件，实时聚合</span>
+          <button class="btn sm ghost" id="issueScan" style="margin-left:auto" title="立即重新拉取状态并刷新">重新扫描</button></div>
+        <div id="issues"></div>
       </div>
       <div class="dashside">
         <div class="panel" id="meshPanel" style="display:none">
@@ -60,10 +62,77 @@
         </div>
       </div>
     </div>
+    <div class="ovgrid2">
+      <div class="panel">
+        <div class="hd"><span class="t">事件</span><span class="dim sub">本机设备 · 签名命中 · 生命周期 · 刷机</span></div>
+        <div id="tl"><div class="dim pad-sm">暂无事件</div></div>
+        <div id="events"></div>
+      </div>
+      <div class="panel">
+        <div class="hd"><span class="t">快速上手</span><span class="dim sub">四步把工具用起来</span>
+          <button class="btn sm ghost" id="guideRun" style="margin-left:auto">重新引导</button></div>
+        <div id="guideSteps"></div>
+      </div>
+    </div>
   </section>
 
-<!-- ═══ 视图一：多机日志工作台（首页——实干工具打开就能干活）═══ -->
-<section id="view-logs">
+<!-- ═══ 视图二：设备管理 —— 设备表 + 批量操作 + 单体调试详情 ═══ -->
+<section id="view-devices" class="hidden">
+    <div class="panel">
+      <div class="ptoolbar">
+        <input id="devSearch" placeholder="搜索设备 / 端口 / 芯片…">
+        <nav class="seg" id="devFilter" title="按状态筛选设备表">
+          <span class="nv on" data-f="all">全部</span>
+          <span class="nv" data-f="collecting">采集中</span>
+          <span class="nv" data-f="paused">暂停</span>
+          <span class="nv" data-f="bad">异常</span>
+        </nav>
+        <span id="devCount" class="num dim"></span>
+        <span class="tgap"></span>
+        <button class="btn ghost sm" id="devSelAll" title="勾选当前筛选出的全部设备">全选</button>
+        <button class="btn ghost sm" id="devSelNone" title="清空勾选">清空</button>
+      </div>
+      <div class="ptoolbar batchbar hidden" id="batchBar">
+        <b id="batchCount">0 台已选</b>
+        <button class="btn sm" id="bFlash">批量刷机…</button>
+        <button class="btn sm" id="bPause">暂停</button>
+        <button class="btn sm" id="bResume">恢复</button>
+        <button class="btn sm" id="bReopen">软重连</button>
+        <button class="btn sm" id="bRelease" title="临时让出串口 5 分钟（外部工具可用）">让口 5 分钟</button>
+        <button class="btn sm" id="bProxy">代理</button>
+        <button class="btn sm" id="bReset" title="USB 层重枚举设备节点（需管理员，非提权守护会弹 UAC）">USB 重置</button>
+        <span class="tgap"></span>
+        <button class="btn sm ghost" id="bExport" title="把所选设备的当前日志缓冲导出为 .log">导出日志</button>
+      </div>
+      <div class="devtablewrap"><table id="devTable"></table></div>
+    </div>
+    <div class="panel hidden" id="devDetail">
+      <div class="hd">
+        <span class="stdot" id="ddDot"></span>
+        <b id="ddName"></b><span id="ddState"></span><span class="dim" id="ddMeta"></span>
+        <span class="tgap"></span>
+        <button class="btn sm" id="ddLogs">看日志</button>
+        <button class="btn sm" id="ddWave">看波形</button>
+        <button class="btn sm" id="ddFlash">刷机…</button>
+        <button class="btn sm ghost" id="ddClose">关闭</button>
+      </div>
+      <div class="ddacts" id="ddActs"></div>
+      <div class="ddgrid">
+        <div class="ddcol">
+          <div class="ddh">身份事实 <span class="dim">被动提取 + 固件自述 + 深度识别</span>
+            <button class="btn sm ghost" id="ddProbe" style="margin-left:auto" title="esptool flash_id 探测芯片/MAC/flash 容量——会让目标板复位、让口约 10 秒">深度识别…</button></div>
+          <table id="factTable"></table>
+        </div>
+        <div class="ddcol">
+          <div class="ddh">实时日志 <span class="dim" id="ddTailInfo"></span></div>
+          <pre id="ddTail"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+<!-- ═══ 视图三：多机日志工作台 ═══ -->
+<section id="view-logs" class="hidden">
     <div class="panel">
       <div class="ptoolbar">
         <span class="chips" id="logChips"></span>
@@ -95,7 +164,7 @@
     </div>
   </section>
 
-<!-- ═══ 视图二：多机波形 —— 网格 / 单机大图 ═══ -->
+<!-- ═══ 视图四：多机波形 ═══ -->
 <section id="view-wave" class="hidden">
     <div class="panel">
       <div class="ptoolbar">
@@ -148,6 +217,8 @@
         <div><label>设备正则（已按设备锚定，多板同名时可再改）</label>
           <input id="fmPattern" size="18" placeholder="^board$"></div>
       </div>
+      <div id="fmBatchInfo" class="dim fnote hidden"></div>
+      <label class="ck hidden" id="fmAllRow" style="margin-top:8px"><input type="checkbox" id="fmAll">该节点全部设备（忽略正则，含未勾选的）</label>
       <div class="segf" id="fmMode">
         <span class="nv on" data-m="bins">镜像文件</span>
         <span class="nv" data-m="args">ESP-IDF 构建产物</span>
@@ -181,6 +252,7 @@
     <div class="mbody" id="cfgBody"></div>
   </div>
 </div>
+
 <div id="xtrModal" class="modal hidden" role="dialog" aria-modal="true">
   <div class="mbox">
     <div class="mhd"><b>高级提取策略</b> <span class="dim" style="font-size:12px">自动识别不合意时，用正则精确定义通道</span>
@@ -208,90 +280,25 @@
   </div>
 </div>
 
-<div id="devModal" class="modal hidden" role="dialog" aria-modal="true">
-  <div class="mbox" style="width:min(760px,92vw)">
-    <div class="mhd"><b>设备身份</b> <span class="dim" id="dmDev" style="font-size:12px"></span>
-      <button id="dmProbe" title="esptool flash_id 探测芯片/MAC/flash 容量——会让目标板复位、让口约 10 秒">深度识别…</button>
-      <button id="dmClose" style="margin-left:auto">关闭</button></div>
-    <div class="mbody">
-      <div class="dim" style="font-size:11px;margin-bottom:8px">被动提取自日志流（插上即积累）+ 固件 #DEV 自述 + 深度识别探测。SSID/IP 默认掩码，点击值展开。</div>
-      <table id="factTable"></table>
-    </div>
+<div id="helpModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="mbox" style="width:min(880px,94vw)">
+    <div class="mhd"><b>帮助 · 教程</b> <span class="dim" style="font-size:12px">总览 · 设备 · 日志 · 波形 · 提取策略</span>
+      <button id="helpClose" style="margin-left:auto">关闭</button></div>
+    <div class="mbody hbody" id="helpBody"></div>
   </div>
 </div>
-<div id="helpModal" class="modal hidden" role="dialog" aria-modal="true">
-  <div class="mbox" style="width:min(860px,94vw)">
-    <div class="mhd"><b>帮助 · 教程</b> <span class="dim" style="font-size:12px">仪表盘 · 多机日志 · 波形观测 · 提取策略</span>
-      <button id="helpClose" style="margin-left:auto">关闭</button></div>
-    <div class="mbody hbody">
-      <h3>三个页面 + 配置</h3>
-      <p>打开即落在<b>多机日志工作台</b>（首页用来干活）；顶部导航切换，<code>#logs / #wave / #dash</code> 可直达：</p>
-      <table>
-        <tr><th>页面</th><th>干什么</th></tr>
-        <tr><td><b>日志</b>（首页）</td><td>多机同时看日志 + 全局操作台：勾选多台设备，<b>并排</b>（每台一个窗格）或<b>合并</b>（按时间交织、每台保底配额防刷屏，每行带彩色设备标签）；窗格头部直接<b>暂停/恢复、软重连、刷机、波形</b>（本地与 mesh 远端同权）；「全选/清空」一键改选，点设备卡或窗格标题 = 只看这台；搜索/正则过滤与高亮跨设备生效</td></tr>
-        <tr><td><b>波形</b></td><td>多机同时看波形：<b>多机网格</b>每台一块实时示波器；「大图」进单机分析（冻结/悬停读值/高级提取/导出 CSV），大图里用设备下拉随时换台</td></tr>
-        <tr><td><b>仪表盘</b></td><td>全网健康总览（参考页）：KPI 指标条（设备数/采集中/吞吐/异常/事件/mesh 节点）、设备卡（常用操作一键直达，诊断类收进「更多」菜单）、30 分钟事件时间线、mesh 节点管理、运行配置速览</td></tr>
-        <tr><td><b>⚙ 配置</b></td><td>头部按钮打开<b>只读配置速览</b>：日志目录/波特率/轮询/轮转与保留期、刷机编排（esptool/超时）、事件签名、命名与排除规则、mesh（密钥只显示指纹）——改配置需编辑配置文件并重启守护</td></tr>
-      </table>
-      <p>所有设备（含 mesh 远端）都在后台持续采样与缓冲——勾选、切换、换页都不会丢数据。</p>
 
-      <h3>键盘快捷键</h3>
-      <p>实干路径——手不离键盘（输入框聚焦或弹窗打开时不抢键）：</p>
-      <table>
-        <tr><th>键</th><th>作用</th></tr>
-        <tr><td><code>1</code> / <code>2</code> / <code>3</code></td><td>切换 日志 / 波形 / 仪表盘</td></tr>
-        <tr><td><code>/</code></td><td>聚焦日志搜索（正则或子串，自动切到日志页）</td></tr>
-        <tr><td><code>c</code></td><td>打开 / 关闭配置速览</td></tr>
-        <tr><td><code>F</code></td><td>大图冻结 / 恢复（后台照常采样）</td></tr>
-        <tr><td><code>Esc</code></td><td>关闭弹窗/菜单；退出搜索框焦点</td></tr>
-      </table>
-
-      <h3>波形自动识别是怎么工作的</h3>
-      <p>板子通常按固定格式周期输出一行遥测（如 <code>#S1 1117 27762 -49 09fb0e…</code>）。
-      面板按<b>行首记号</b>（帧型，如 <code>#S1</code>）给行分组，取近 5 秒最活跃的帧型绘制，偶发的心跳/握手行自动让位。行内：</p>
-      <table>
-        <tr><th>记号形态</th><th>通道</th><th>例</th></tr>
-        <tr><td>ESP-IDF 日志行</td><td>帧型 <code>级别·tag</code>；开机 tick + 行内独立数字</td><td><code>I (2944) st7735: retry 3</code> → I·st7735</td></tr>
-        <tr><td><code>key=数字</code></td><td>命名通道（<b>全局聚合</b>：哪个 tag 输出的都进同一条泳道，低频测量不会被高频帧挤掉；带单位 <code>T=28.1C</code> 亦认可）</td><td><code>t=23.4</code> / <code>T=28.1C</code> → 通道 t / T</td></tr>
-        <tr><td>纯数字</td><td>位置通道（v2、v3…按记号次序）</td><td><code>-49</code> → 通道 v3</td></tr>
-        <tr><td>十六进制块 / 文本</td><td>自动排除</td><td><code>09fb0e02…</code></td></tr>
-      </table>
-
-      <h3>自定义提取（高级）</h3>
-      <p>三种典型场景：只要其中一路（如只看 RSSI）；量纲差异想精确分组；行格式特殊自动识别不理想。
-      波形「单机大图」里点「高级提取…」→ 挑模板或手写正则 → 看<b>实时试跑</b>确认每行提出什么 → 应用。提取策略按设备各自记忆，回到网格也生效。</p>
-      <table>
-        <tr><th>想看什么</th><th>正则</th><th>说明</th></tr>
-        <tr><td>#S1 行的 RSSI（第 3 个数）</td><td><code>#S1 \d+ \d+ (-?\d+)</code></td><td>一个捕获组 = 一个通道</td></tr>
-        <tr><td>温度 + 湿度双通道</td><td><code>t=([\d.]+)\s+h=([\d.]+)</code></td><td>两个捕获组 = 两个通道</td></tr>
-        <tr><td>行内第一个数字</td><td><code>(-?\d+(?:\.\d+)?)</code></td><td>捕获组包裹要取的值</td></tr>
-        <tr><td>行内全部数字</td><td><code>-?\d+(?:\.\d+)?</code></td><td>无捕获组 → 命中各为一通道</td></tr>
-      </table>
-      <p class="dim">要点：正则对准板子<b>原始行</b>（面板的 [时间戳] 前缀已剥离）；<code>\d</code> 数字、
-      <code>[\d.]</code> 数字或小数点、<code>( )</code> 捕获组、<code>-?</code> 可选负号。试跑区左边是提取值、
-      右边是原文，确认无误再应用。</p>
-
-      <h3>怎么读波形</h3>
-      <p><b>每个通道一条泳道</b>，互不挤压：左上角是通道名、当前值和区间（min~max，含余量）——
-      泳道内曲线贴顶说明触到区间上沿。曲线是<b>每像素 min/max 包络 + 中心线</b>：高频数据下
-      包络的"毛边"是真实的波动幅度，中心线是趋势。<b>Hz</b> 是采样速率（每秒多少行命中）。
-      大图里<b>悬停</b>出十字线：跨所有泳道同时读该时刻各通道值，底部显示时间偏移。
-      <b>冻结</b>定格显示（后台照常采样，恢复后间隙自动补全），<b>清除</b>清空缓冲。
-      时间窗 15s~30min，另有<b>全部</b>——回看自打开面板起保留的全部样本（按条数封顶，
-      切页/换窗历史不丢）。</p>
-      <p class="dim">读图示例：RSSI 泳道缓慢漂移是信道变化；骤降常是干扰或距离变化；计数类通道（v1/v2）
-      呈斜线属正常——它单调递增，斜率不变=流速稳定，斜率突变=丢行或重启。</p>
-
-      <h3>仪表盘健康速览</h3>
-      <p>设备卡：<b>静默 Xs</b>（最近读到数据距今，超 30s 变黄、超 5min 变红）、<b>重开 N</b>（断线重开次数，
-      ≥3 变红）、写入速率迷你图（2 分钟）。KPI 条的<b>异常设备</b>把静默超 5 分钟或重开 ≥3 的板子计红，
-      悬停看名单；<b>事件</b>统计近 30 分钟签名命中（红=崩溃/复位、黄=错误、蓝=生命周期），悬停时间线刻度看原文。
-      所有操作按钮与命令行走同一条守护控制通道，行为一致。</p>
-
-      <h3>延伸阅读</h3>
-      <p>完整文档在 GitHub 仓库（双语）：<a href="https://github.com/mickeyzzc/serialtap/blob/main/docs/zh-CN/waveform-guide.md" target="_blank">波形观测指南</a> ·
-      <a href="https://github.com/mickeyzzc/serialtap/blob/main/README.zh-CN.md" target="_blank">README</a> ·
-      <a href="https://github.com/mickeyzzc/serialtap/blob/main/docs/zh-CN/cli-reference.md" target="_blank">CLI 参考</a></p>
+<div id="onboardModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="mbox" style="width:min(720px,94vw)">
+    <div class="mhd"><b>使用引导</b> <span class="dim" style="font-size:12px">首次安装 → 接入设备 → 发现问题</span>
+      <button class="btn sm" id="obClose" style="margin-left:auto">关闭</button></div>
+    <div class="mbody">
+      <div id="obSteps"></div>
+      <div class="mrow">
+        <button class="btn primary" id="obDone">开始使用</button>
+        <button class="btn ghost" id="obSkip">跳过，不再自动弹出</button>
+        <span class="dim" id="obState" style="font-size:12px"></span>
+      </div>
     </div>
   </div>
 </div>
