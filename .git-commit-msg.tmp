@@ -1,0 +1,7 @@
+docs(release): 0.3.0 文档与截图全面更新（新 IA 用户手册 + 脱敏截图）
+
+- README 中英：截图区与面板特性改写为四视图 IA（总览/问题中心、设备管理与批量、日志、波形），移除旧仪表盘/身份/mesh 截图
+- 用户教程中英重写：四视图导览、问题中心读法、批量与单体操作、刷机（含批量）、身份与 selftest、mesh、排障
+- 截图重拍并脱敏（设备名/端口/路径/IP/MAC/SSID 全部替换为演示值）：overview/devices/logs/waveform/config/flash/onboard
+- 波形指南：设备卡入口改为设备页/chips
+- 版本号 0.2.1 → 0.3.0；CHANGELOG 的 Unreleased 定为 0.3.0（含交互重构条目）
