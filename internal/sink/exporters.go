@@ -37,8 +37,10 @@ func newExporter(spec config.SinkConfig, host string) (Exporter, error) {
 		return newSyslog(spec, host)
 	case "datadog":
 		return newDatadog(spec, host)
+	case "prometheus":
+		return newPrometheus(spec, host)
 	default:
-		return nil, fmt.Errorf("未知 type %q（支持 loki/victorialogs/elasticsearch/graylog/splunk-hec/otlp-http/syslog/datadog）", spec.Type)
+		return nil, fmt.Errorf("未知 type %q（支持 loki/victorialogs/elasticsearch/graylog/splunk-hec/otlp-http/syslog/datadog/prometheus）", spec.Type)
 	}
 }
 

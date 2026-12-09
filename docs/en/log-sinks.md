@@ -35,8 +35,9 @@ Add a `sinks` array to `config.json` (and `sinks: []` is the default):
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `type` | string | — | `loki` \| `victorialogs` \| `elasticsearch` \| `graylog` \| `splunk-hec` \| `otlp-http` \| `syslog` \| `datadog` |
-| `url` | string | — | Backend base URL (syslog: `host:port` or `udp://host:port` / `tcp://host:port`). A URL that already contains the full endpoint path is used as-is. |
+| `type` | string | — | `loki` \| `victorialogs` \| `elasticsearch` \| `graylog` \| `splunk-hec` \| `otlp-http` \| `syslog` \| `datadog` \| `prometheus` |
+| `url` | string | — | Backend base URL (syslog: `host:port` or `udp://host:port` / `tcp://host:port`; prometheus: Pushgateway base URL). A URL that already contains the full endpoint path is used as-is. |
+| `listen` | string | `""` | Prometheus pull mode: local `/metrics` listen address (e.g. `127.0.0.1:9109`). `url` (push mode) wins when both are set. |
 | `network` | string | `udp` | syslog transport: `udp` \| `tcp` (TCP uses newline framing, RFC6587 non-transparent). |
 | `index` | string | `serialtap` | Elasticsearch index. |
 | `token` | string | `""` | Splunk HEC token / Datadog API key. |
@@ -132,6 +133,49 @@ inputs, etc.
 
 POSTs to `https://http-intake.logs.datadoghq.com/api/v2/logs` (or `url` if
 set) with `DD-API-KEY`.
+
+### Prometheus
+
+Metrics export (issue #92): **counters only** (line / byte counts per
+`device` × `channel`), no line content — use one of the backends above for
+content shipping. Two forms, pick one:
+
+Pull mode (the usual setup — Prometheus scrapes you):
+
+```json
+{ "type": "prometheus", "listen": "127.0.0.1:9109", "labels": { "env": "bench" } }
+```
+
+A local `/metrics` endpoint serves every path; Prometheus config:
+
+```yaml
+scrape_configs:
+  - job_name: serialtap
+    static_configs:
+      - targets: ["capture-host:9109"]
+```
+
+Push mode (Pushgateway — `url` wins over `listen`):
+
+```json
+{ "type": "prometheus", "url": "http://pushgateway:9091" }
+```
+
+Each batch POSTs a **cumulative snapshot** to
+`<url>/metrics/job/serialtap/instance/<hostname>` (Pushgateway replaces
+previous values, so we push totals rather than deltas). The job is always
+`serialtap`; `instance` is the hostname, separating multiple capture hosts.
+
+Exposed metrics:
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `serialtap_lines_total` | counter | `device`, `channel` + `labels` | Lines forwarded. |
+| `serialtap_bytes_total` | counter | `device`, `channel` + `labels` | Bytes forwarded. |
+
+Lines are not counted when the events channel is off (`events: false`).
+Shares the worker skeleton with the other backends: in pull mode Send is a
+pure atomic increment and never blocks capture.
 
 ## Operational notes
 

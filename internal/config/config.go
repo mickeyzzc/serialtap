@@ -59,8 +59,9 @@ type Config struct {
 // SinkConfig: 一个日志外发目标的配置。Type 决定用哪些字段，其余留空即可。
 // 全部导出器均为纯 Go 实现（HTTP / syslog），无需额外依赖。
 type SinkConfig struct {
-	Type    string `json:"type"`    // loki | victorialogs | elasticsearch | graylog | splunk-hec | otlp-http | syslog | datadog
-	URL     string `json:"url"`     // 服务地址（syslog 为 host:port 或 udp://host:port）
+	Type    string `json:"type"`    // loki | victorialogs | elasticsearch | graylog | splunk-hec | otlp-http | syslog | datadog | prometheus
+	URL     string `json:"url"`     // 服务地址（syslog 为 host:port 或 udp://host:port；prometheus 为 Pushgateway 基地址）
+	Listen  string `json:"listen"`  // prometheus 拉模式：本机 /metrics 监听地址（如 127.0.0.1:9109；url 优先）
 	Network string `json:"network"` // syslog: udp（默认）| tcp
 	Index   string `json:"index"`   // elasticsearch 索引（默认 serialtap）
 	Token   string `json:"token"`   // splunk HEC token / datadog API key
