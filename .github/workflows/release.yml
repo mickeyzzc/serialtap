@@ -34,7 +34,10 @@ jobs:
           path: dist/*.tar.gz
 
   macos:
-    runs-on: macos-latest
+    # macos-latest（arm64）免费机群容量常年紧张：多次排队 15 分钟拿不到
+    # runner 后作业被取消。Intel x64 机群竞争小，且 Xcode 可在其上交叉
+    # 编译 arm64（CGO 交叉 + lipo 打 universal），产物一致。
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
