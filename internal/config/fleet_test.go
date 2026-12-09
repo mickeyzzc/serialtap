@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -67,7 +68,8 @@ func TestFleetSaveLoadRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0o600 {
+	// Windows 不支持 Unix 权限位（报告 0666），只在类 Unix 上校验
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("权限 = %o, want 600（可能含 sink token）", fi.Mode().Perm())
 	}
 	got, err := LoadFleet(root)
