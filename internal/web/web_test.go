@@ -56,6 +56,10 @@ func newTestServer(t *testing.T) (*Server, *httptest.Server, *[]ctl.Request) {
 		switch {
 		case r.URL.Path == "/":
 			s.handleIndex(w, r)
+		case r.URL.Path == "/panel.css":
+			s.handlePanelCSS(w, r)
+		case strings.HasPrefix(r.URL.Path, "/panel/"):
+			s.handlePanelJS(w, r)
 		case r.URL.Path == "/api/status":
 			s.handleStatus(w, r)
 		case r.URL.Path == "/api/config":
@@ -304,6 +308,46 @@ func TestIndexServed(t *testing.T) {
 	}
 	if resp.Header.Get("Content-Type") != "text/html; charset=utf-8" {
 		t.Errorf("Content-Type: %s", resp.Header.Get("Content-Type"))
+	}
+}
+
+// TestPanelAssetsServed: 拆模块后的资源路由——CSS/JS 独立提供且 no-store
+//（旧模块不能被浏览器缓存端出来），不存在的模块与非 .js 路径一律 404。
+func TestPanelAssetsServed(t *testing.T) {
+	_, ts, _ := newTestServer(t)
+	for _, c := range []struct{ path, ctype string }{
+		{"/panel.css", "text/css; charset=utf-8"},
+		{"/panel/app.js", "text/javascript; charset=utf-8"},
+		{"/panel/core.js", "text/javascript; charset=utf-8"},
+	} {
+		resp, err := ts.Client().Get(ts.URL + c.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s 状态码 %d", c.path, resp.StatusCode)
+		}
+		if got := resp.Header.Get("Content-Type"); got != c.ctype {
+			t.Errorf("%s Content-Type: %s", c.path, got)
+		}
+		if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s Cache-Control: %s", c.path, got)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if len(body) == 0 {
+			t.Errorf("%s 空响应", c.path)
+		}
+	}
+	for _, p := range []string{"/panel/nope.js", "/panel/app.css", "/panel/"} {
+		resp, err := ts.Client().Get(ts.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s 应为 404，得到 %d", p, resp.StatusCode)
+		}
 	}
 }
 

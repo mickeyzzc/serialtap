@@ -8,7 +8,7 @@ package web
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -31,6 +31,12 @@ import (
 //go:embed index.html
 var indexHTML []byte
 
+//go:embed panel.css
+var panelCSS []byte
+
+//go:embed panel
+var panelFS embed.FS
+
 //go:embed i18n-en.json
 var i18nEN []byte
 
@@ -38,17 +44,39 @@ var i18nEN []byte
 // 每次轮询 /api/status 比对自己的 meta 与服务端指纹——守护换装了新面板而浏
 // 览器还开着旧页（旧 JS 带着旧 bug 跑）时 1s 内自动刷新，不再依赖用户记得
 // 强刷。指纹只对含 meta 的页面生效（本版起的页面），无 meta 的旧页不动作，
-// 因此不可能刷新循环。指纹覆盖 HTML 与 i18n 字典两份字节——补翻译同样触发
-// 旧页自愈。字典经 <head> 内联注入（window.I18N_EN），不另发请求。
+// 因此不可能刷新循环。指纹覆盖全部前端资源（HTML/CSS/JS/i18n 字典）的字节
+// ——改任何一处都触发旧页自愈。字典经 <head> 内联注入（window.I18N_EN），
+// 不另发请求；CSS/JS 作为独立资源由同一 mux 提供（no-store，不缓存旧模块）。
 var (
-	panelRev    = panelRevOf(indexHTML, i18nEN)
+	panelRev    = panelRevOf(panelAssets()...)
 	indexServed = injectPanel(indexHTML, i18nEN, panelRev)
 )
 
-func panelRevOf(html, dict []byte) string {
+// panelAssets: 全部前端资源的字节（顺序固定：HTML、字典、CSS、panel/*.js
+// 按文件名排序——embed.FS 的 ReadDir 保证排序，指纹因此稳定可复现）。
+func panelAssets() [][]byte {
+	out := [][]byte{indexHTML, i18nEN, panelCSS}
+	ents, err := panelFS.ReadDir("panel")
+	if err != nil {
+		return out
+	}
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".js") {
+			continue
+		}
+		if b, err := panelFS.ReadFile("panel/" + e.Name()); err == nil {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// panelRevOf: 变参指纹（HTML、字典、CSS、JS 全部字节依次入哈希）。
+func panelRevOf(parts ...[]byte) string {
 	h := sha256.New()
-	_, _ = h.Write(html)
-	_, _ = h.Write(dict)
+	for _, p := range parts {
+		_, _ = h.Write(p)
+	}
 	return fmt.Sprintf("%x", h.Sum(nil))[:8]
 }
 
@@ -135,6 +163,8 @@ func Start(addr, root string, status StatusProvider, commander Commander,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
+	mux.HandleFunc("/panel.css", s.handlePanelCSS)
+	mux.HandleFunc("/panel/", s.handlePanelJS)
 	// /api/ 全部过 apiGuard（Host/Origin 校验，见其注释）；面板无认证，
 	// 操作面（暂停/刷机/命令）全开放，浏览器侧跨站请求必须挡在外面。
 	api := func(h http.HandlerFunc) http.Handler { return apiGuard(addr, h) }
@@ -229,6 +259,31 @@ func (s *Server) Close() {
 	if s.srv != nil {
 		_ = s.srv.Close()
 	}
+}
+
+// handlePanelCSS: 面板样式（与页面同 no-store：升级后不端出旧样式）。
+func (s *Server) handlePanelCSS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(panelCSS)
+}
+
+// handlePanelJS: /panel/{name}.js 模块资源。只认嵌入目录里的 .js 文件名
+//（不接受子路径/穿越；不存在即 404）。
+func (s *Server) handlePanelJS(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/panel/")
+	if name == "" || strings.ContainsAny(name, "/\\") || !strings.HasSuffix(name, ".js") {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := panelFS.ReadFile("panel/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(b)
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {

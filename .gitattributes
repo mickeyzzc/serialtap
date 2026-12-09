@@ -3,3 +3,5 @@
  不匹配
 internal/web/index.html text eol=lf
 internal/web/i18n-en.json text eol=lf
+internal/web/panel.css text eol=lf
+internal/web/panel/*.js text eol=lf
