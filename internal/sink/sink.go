@@ -11,6 +11,7 @@ package sink
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -186,6 +187,13 @@ func (w *worker) enqueue(r Record) {
 
 func (w *worker) run() {
 	defer close(w.done)
+	// exporter 持有资源（如 prometheus 拉模式的 /metrics 监听）：worker
+	// 停止即释放，Manager.Close 等 done 后资源必然已关。
+	defer func() {
+		if c, ok := w.exp.(io.Closer); ok {
+			_ = c.Close()
+		}
+	}()
 	ticker := time.NewTicker(w.flush)
 	defer ticker.Stop()
 	batch := make([]Record, 0, w.batch)

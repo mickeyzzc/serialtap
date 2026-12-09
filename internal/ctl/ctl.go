@@ -37,6 +37,8 @@ type Request struct {
 	UntilIdle bool                `json:"until_idle,omitempty"` // release: 端口空闲后自动回采
 	Spec      flash.Spec          `json:"spec,omitempty"`       // flash: 刷写参数
 	Action    string              `json:"action,omitempty"`     // proxy: start | stop；fleet: get | set | clear
+	Listen    string              `json:"listen,omitempty"`     // proxy start: 监听地址（空 = 127.0.0.1:0；非空 = 网络串口桥）
+	Token     string              `json:"token,omitempty"`      // proxy start: 接入令牌（客户端连上后须先发一行令牌；空 = 免鉴权）
 	All       bool                `json:"all,omitempty"`        // flash/reopen/reset/board: 模式匹配多台仍逐台执行（默认拒绝，防误伤在测设备）
 	Board     *board.Spec         `json:"board,omitempty"`      // board: 读侧操作（info/partitions/nvs/dump）
 	Fleet     *config.FleetConfig `json:"fleet,omitempty"`      // fleet set: 下发的热配置文档

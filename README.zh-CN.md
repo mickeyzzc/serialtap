@@ -55,7 +55,9 @@
 - **透明 USB 代理**：`proxy` 为设备开一个 127.0.0.1 TCP 端点，业务程序
   （如 homepulse 感知引擎）经它直接读写板子串口——对程序等同直连；端口不重开
   （无复位脉冲），采集照常（tap 模式双向日志），可用 `proxy_tap_exclude`
-  剔除高频遥测行；单客户端语义，设备拔出/守护退出自动收口
+  剔除高频遥测行；单客户端语义，设备拔出/守护退出自动收口。**网络串口桥**：
+  `--listen :7788` 把端点开放给局域网（`--token` 加首行令牌握手），远程
+  主机即可读写这块串口
 - **软断开重连（两层）**：`reopen`（串口层——立即关口、跳过退避立即重开）与
   `reset`（USB 层——Windows `pnputil` 重启设备节点，等效软件拔插），不动
   手拔插即可从端口/驱动僵死里自愈
@@ -70,8 +72,9 @@
   设备/守护状态/mesh 状态/日志清单/尾部/正则检索/签名汇总，另有
   `list`/`status`/`logs --json` 与现成的 agent skill（只有 shell 的 agent 可用）
 - **中心日志外发**：把每行/事件镜像到 Loki、VictoriaLogs、Elasticsearch/
-  OpenSearch、Graylog（GELF）、Splunk HEC、OTLP/HTTP、Syslog（RFC5424）或
-  Datadog——异步、有界队列、按后端退避重试，采集永不阻塞在网络 IO 上。
+  OpenSearch、Graylog（GELF）、Splunk HEC、OTLP/HTTP、Syslog（RFC5424）、
+  Datadog，外加 Prometheus 指标导出（拉 `/metrics` 或 Pushgateway）——
+  异步、有界队列、按后端退避重试，采集永不阻塞在网络 IO 上。
   单点配置后 `serialtap fleet push` 同步全网
 - **纯 Go 静态二进制**：无 CGO（macOS 托盘可选开）、无 libudev 依赖，vendor
   已含全部依赖，离线可构建，交叉编译即拷即用

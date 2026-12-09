@@ -67,7 +67,9 @@ across PCs over mesh, everything from one page (full tour in the
   as if directly attached; the port is never reopened (no reset pulse),
   capture continues (bidirectional tap logging), high-rate telemetry lines can
   be excluded via `proxy_tap_exclude`; single-client semantics, endpoints
-  close automatically on unplug/daemon exit
+  close automatically on unplug/daemon exit. **Network serial bridge**:
+  `--listen :7788` opens the endpoint to the LAN (`--token` adds a
+  first-line token handshake) so a remote host can talk to the serial port
 - **Soft reconnect, two layers**: `reopen` (serial layer — close port, skip
   backoff, reopen immediately) and `reset` (USB layer — Windows `pnputil`
   device-node restart, a software replug) recover wedged ports/drivers
@@ -89,8 +91,9 @@ across PCs over mesh, everything from one page (full tour in the
   skill for shell-only agents
 - **Central log shipping**: mirror every captured line/event to Loki,
   VictoriaLogs, Elasticsearch/OpenSearch, Graylog (GELF), Splunk HEC,
-  OTLP/HTTP, Syslog (RFC5424) or Datadog — asynchronous with bounded queues
-  and per-backend retry; capture never blocks on the network. Configure once
+  OTLP/HTTP, Syslog (RFC5424) or Datadog, plus Prometheus metrics (pull
+  `/metrics` or Pushgateway) — asynchronous with bounded queues and
+  per-backend retry; capture never blocks on the network. Configure once
   and sync the whole fleet with `serialtap fleet push`
 - **Pure Go static binary**: no CGO (except the opt-in macOS tray), no
   libudev, everything vendored — builds offline, cross-compiles trivially
