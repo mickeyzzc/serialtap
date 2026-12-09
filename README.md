@@ -67,7 +67,9 @@ across PCs over mesh, everything from one page (full tour in the
   as if directly attached; the port is never reopened (no reset pulse),
   capture continues (bidirectional tap logging), high-rate telemetry lines can
   be excluded via `proxy_tap_exclude`; single-client semantics, endpoints
-  close automatically on unplug/daemon exit
+  close automatically on unplug/daemon exit. **Network serial bridge**:
+  `--listen :7788` opens the endpoint to the LAN (`--token` adds a
+  first-line token handshake) so a remote host can talk to the serial port
 - **Soft reconnect, two layers**: `reopen` (serial layer — close port, skip
   backoff, reopen immediately) and `reset` (USB layer — Windows `pnputil`
   device-node restart, a software replug) recover wedged ports/drivers

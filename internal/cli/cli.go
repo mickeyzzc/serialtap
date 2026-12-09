@@ -63,8 +63,11 @@ func usage() {
       [--config F] [--root DIR] [--sock PATH] [--poll-ms N]
                                          （启动即自动拉起守护；多开有单实例守卫。
                                           Windows 双击运行 = 本命令）
-  serialtap proxy RE [--stop]            透明 USB 代理：为匹配设备开 TCP 端点透传串口
-                                         （对业务程序等同直连；期间采集照常，可配 proxy_tap_exclude）
+  serialtap proxy RE [--stop] [--listen ADDR] [--token T]
+                                         透明 USB 代理：为匹配设备开 TCP 端点透传串口
+                                         （对业务程序等同直连；期间采集照常，可配 proxy_tap_exclude。
+                                          --listen 非回环地址 = 网络串口桥，LAN 内其它主机可连；
+                                          --token 启用接入令牌：客户端连上后先发一行令牌再桥接）
   serialtap release RE [--for 5m]        临时让出串口给外部工具（默认空闲 3s 自动回采）
   serialtap flash RE <bin>[@0x10000]...  代理刷固件：让口 → esptool → 自动回采
       [--args-file F] [--esptool CMD] [--baud N] [--chip C] [--dry-run] [--all]
@@ -361,7 +364,7 @@ func cmdRun(args []string) error {
 				respond(ctl.Response{OK: true, Line: fmt.Sprintf("%d", n)})
 				return
 			}
-			ep, devName, devKey, err := d.ProxyStart(req.Pattern)
+			ep, devName, devKey, err := d.ProxyStartBridge(req.Pattern, req.Listen, req.Token)
 			if err != nil {
 				respond(ctl.Response{OK: false, Error: err.Error()})
 				return
@@ -1053,13 +1056,19 @@ func cmdProxy(args []string) error {
 	sock := fs.String("sock", "", "控制 socket 路径")
 	peer := fs.String("peer", "", "mesh 远端节点：为该节点的设备开本地隧道端点")
 	stop := fs.Bool("stop", false, "停止透传（默认开启）")
+	listen := fs.String("listen", "", "监听地址（默认 127.0.0.1:0；如 :7788 对局域网开放 = 网络串口桥）")
+	token := fs.String("token", "", "接入令牌：客户端连上后须先发送一行令牌才桥接（非本机监听建议启用）")
 	pos := parseFlags(fs, args)
 	if len(pos) != 1 {
 		return fmt.Errorf("proxy 需要一个设备匹配正则，如 proxy luatos")
 	}
-	req := ctl.Request{Cmd: "proxy", Pattern: pos[0], Peer: *peer}
+	if *peer != "" && (*listen != "" || *token != "") {
+		return fmt.Errorf("--peer 隧道路径不支持 --listen/--token（远端节点经 mesh 加密信道桥接，无需再开桥参数）")
+	}
+	req := ctl.Request{Cmd: "proxy", Pattern: pos[0], Peer: *peer, Listen: *listen, Token: *token}
 	if *stop {
 		req.Action = "stop"
+		req.Listen, req.Token = "", "" // stop 不需要桥参数
 	}
 	var respErr string
 	err := ctlSend(*sock, req, func(r ctl.Response) bool {
@@ -1075,6 +1084,12 @@ func cmdProxy(args []string) error {
 				dev = r.Device // 守护侧确认的端点所属设备（多板同名时以它为准）
 			}
 			fmt.Printf("透传端点: %s\n设备 %s 的串口现在可经该 TCP 端点直接读写（采集照常）\n", r.Endpoint, dev)
+			if *token != "" {
+				fmt.Printf("已启用令牌鉴权：客户端连上后先发送一行令牌（如 echosecret）再发业务数据\n")
+			}
+			if isNonLoopbackListen(*listen) && *token == "" {
+				fmt.Printf("警告：监听 %s 对非本机开放且未启用令牌鉴权（--token）——能连到该端口的主机都可读写串口\n", *listen)
+			}
 		}
 		return true
 	})
@@ -1082,6 +1097,27 @@ func cmdProxy(args []string) error {
 		return fmt.Errorf("%s", respErr)
 	}
 	return err
+}
+
+// isNonLoopbackListen: 监听地址是否可能对非本机开放（host 缺省/0.0.0.0/
+// 空主机/具体 LAN IP 都算；127.x/::1/localhost 算回环）。仅用于 CLI 提示。
+func isNonLoopbackListen(addr string) bool {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return !strings.HasPrefix(addr, "127.")
+	}
+	switch host {
+	case "", "0.0.0.0", "::", "*":
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return !ip.IsLoopback()
+	}
+	return host != "localhost"
 }
 
 func cmdRelease(args []string) error {

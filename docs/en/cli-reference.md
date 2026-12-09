@@ -182,10 +182,10 @@ If the daemon is running, these commands go through the control socket
 (effective immediately, same file semantics); if not, they edit the `PAUSED`
 file directly, and the daemon (when started later) picks the file up.
 
-## `proxy RE` — transparent USB proxy
+## `proxy RE` — transparent USB proxy / network serial bridge
 
 ```
-serialtap proxy RE [--stop] [--sock PATH]
+serialtap proxy RE [--stop] [--listen ADDR] [--token T] [--sock PATH]
 ```
 
 Opens a **TCP endpoint per matched device** that bridges the serial port:
@@ -193,6 +193,17 @@ business software talks to the endpoint as if directly connected, while
 **capture continues** (passthrough data also lands in the full log). `--stop`
 stops passthrough for matched devices. High-rate telemetry can be excluded
 from the full log via the `proxy_tap_exclude` config (per-line regex).
+
+Network serial bridge (#93): by default the endpoint listens on
+`127.0.0.1:0` (local business software only). `--listen` (e.g. `:7788`)
+opens it to the LAN so remote hosts can dial and talk to the serial port;
+`--token` requires each client to **send the token as its first line**
+(newline-terminated, within 5 seconds) — bytes after that first line are
+bridged as-is (the business payload's first packet is not swallowed).
+Comparison is constant-time and the token never lands in logs. Security
+note: this TCP stream is **not encrypted** — across untrusted networks use
+the mesh tunnel instead (`--peer`, PSK-encrypted). `--peer` and
+`--listen/--token` are mutually exclusive.
 
 ## `release RE` — temporarily yield a port
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- feat(proxy): **网络串口桥（#93）**——`serialtap proxy RE` 新增
+  `--listen ADDR` 与 `--token T`：端点从硬编码 `127.0.0.1:0` 变为可配
+  监听地址（如 `:7788` 对局域网开放），远程主机拨此端点即可读写本地
+  串口；`--token` 启用接入握手——客户端 5s 内先发送一行令牌（恒定时间
+  比较，绝不入日志），首行之后的余量字节原样入桥（业务首包不丢）。
+  端点所有权/单客户端/tap 剔除/断线摘除语义全部不变；`--peer` mesh
+  隧道路径不受影响（与 `--listen/--token` 互斥，防呆报错）。TCP 流
+  不加密，跨不可信网络请走 mesh。见 `docs/{en,zh-CN}/cli-reference.md`。
 - feat(sink): **Prometheus 指标导出（#92）**——`sinks` 新增 `prometheus`
   后端：拉模式（`listen` 本机起 `/metrics` 端点供抓取）或推模式（`url`
   指向 Pushgateway，按批 POST 累计快照）。指标为计数器
