@@ -12,7 +12,7 @@ import (
 // onclick 赋值抛 TypeError → renderCards 中途夭折，卡片区与设备下拉全空
 // （异常藏在 fetch 的 unhandled rejection 里，页面无任何报错提示）。
 func TestIndexHTMLWiring(t *testing.T) {
-	html := string(indexHTML)
+	html := string(indexHTML) + "\n" + scriptSource(t)
 
 	// [data-a="X"]：每次 querySelector 引用之外，模板里必须还有一处真实标记
 	// （引用本身也包含该子串，所以要求出现次数 > 引用次数）

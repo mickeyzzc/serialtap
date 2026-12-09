@@ -193,15 +193,31 @@ func tokenizeJS(src string) []jsTok {
 	return toks
 }
 
+// scriptSource: 全部前端 JS 模块的源码（panel/*.js 按文件名排序拼接）。
+// 面板脚本已从 index.html 内联块拆成 ES modules，静态门禁（i18n/xss/wiring）
+// 统一扫这份拼接源码——单个模块是合法 JS，拼接后对字符串感知的词法等价。
 func scriptSource(t *testing.T) string {
 	t.Helper()
-	s := strings.ReplaceAll(string(indexHTML), "\r\n", "\n")
-	i := strings.Index(s, "<script>")
-	j := strings.LastIndex(s, "</script>")
-	if i < 0 || j < 0 {
-		t.Fatal("index.html 缺 <script> 区块")
+	ents, err := panelFS.ReadDir("panel")
+	if err != nil {
+		t.Fatalf("panel/ 目录不可读: %v", err)
 	}
-	return s[i+len("<script>") : j]
+	var b strings.Builder
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".js") {
+			continue
+		}
+		data, err := panelFS.ReadFile("panel/" + e.Name())
+		if err != nil {
+			t.Fatalf("读取 %s 失败: %v", e.Name(), err)
+		}
+		b.WriteString(strings.ReplaceAll(string(data), "\r\n", "\n"))
+		b.WriteString("\n")
+	}
+	if b.Len() == 0 {
+		t.Fatal("panel/ 没有 JS 模块")
+	}
+	return b.String()
 }
 
 // i18nExempt: 允许不经字典的 t() 实参——语言切换按钮显示目标语言的
@@ -261,7 +277,7 @@ func firstHanLine(s string) string {
 var hanRe = regexp.MustCompile(`\p{Han}`)
 
 func TestI18nRuntimeWired(t *testing.T) {
-	html := string(indexHTML)
+	html := string(indexHTML) + "\n" + scriptSource(t)
 	for _, need := range []string{
 		`id="btnLang"`,                    // 头部语言切换按钮
 		`localStorage.getItem("st_lang")`, // 语言持久化
