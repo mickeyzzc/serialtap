@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- feat(sink): **日志外发到中心日志系统**——`sinks` 配置数组把每一行/事件
+  异步镜像到 Loki、VictoriaLogs、Elasticsearch/OpenSearch、Graylog(GELF)、
+  Splunk HEC、OTLP/HTTP、Syslog(RFC5424)、Datadog（纯 Go，无新依赖）。
+  每目标独立 worker：有界队列（满则丢弃并计数）、批量聚合、指数退避重试，
+  采集永不阻塞；守护退出时冲刷队列。`logstore.DeviceWriter.SetTap` 是唯一
+  接入点（覆盖代理透传/半行落盘等全部写路径）。配置与后端示例见
+  `docs/{en,zh-CN}/log-sinks.md`。
 - feat(cli/agent): **AI agent 接入**——`serialtap mcp` 以 stdio MCP 服务
   暴露只读调研工具（设备/守护/mesh 状态、日志清单、尾部读取、正则检索、
   错误签名汇总、Backtrace 解码；tail/search 可选 serial/events 通道；

@@ -69,6 +69,9 @@
 - **AI agent 接入**：`serialtap mcp` 以 stdio MCP 服务暴露只读调研面——
   设备/守护状态/mesh 状态/日志清单/尾部/正则检索/签名汇总，另有
   `list`/`status`/`logs --json` 与现成的 agent skill（只有 shell 的 agent 可用）
+- **中心日志外发**：把每行/事件镜像到 Loki、VictoriaLogs、Elasticsearch/
+  OpenSearch、Graylog（GELF）、Splunk HEC、OTLP/HTTP、Syslog（RFC5424）或
+  Datadog——异步、有界队列、按后端退避重试，采集永不阻塞在网络 IO 上
 - **纯 Go 静态二进制**：无 CGO（macOS 托盘可选开）、无 libudev 依赖，vendor
   已含全部依赖，离线可构建，交叉编译即拷即用
 - **三平台**：Linux / macOS / Windows 全功能可用（平台差异见下节），
@@ -321,6 +324,9 @@ flags（`--root/--baud/--config/--poll-ms/--exclude/--sock`）可写在位置参
   mesh 信道路由到远端节点
 - [AI agent 接入（MCP）](docs/zh-CN/ai-agents.md) —— 把 serialtap 接给 agent：
   `serialtap mcp` 工具集、客户端配置、skill 安装、JSON 输出
+- [日志外发](docs/zh-CN/log-sinks.md) —— 把采集镜像到 Loki、VictoriaLogs、
+  Elasticsearch、Graylog、Splunk、OTLP、Syslog 或 Datadog（有界异步队列）；
+  全部字段与各后端示例
 - [波形观测指南](docs/zh-CN/waveform-guide.md) —— 面板示波器从零到会读图：
   自动识别原理、自定义提取正则教程（模板+实时试跑）、读图方法与案例
   （面板右上角 ? 内置精简版帮助页）

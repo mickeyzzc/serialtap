@@ -87,6 +87,10 @@ across PCs over mesh, everything from one page (full tour in the
   surface — devices, daemon/mesh state, log inventory, tail, regex search,
   signature tally — plus `list`/`status`/`logs --json` and a ready-made agent
   skill for shell-only agents
+- **Central log shipping**: mirror every captured line/event to Loki,
+  VictoriaLogs, Elasticsearch/OpenSearch, Graylog (GELF), Splunk HEC,
+  OTLP/HTTP, Syslog (RFC5424) or Datadog — asynchronous with bounded queues
+  and per-backend retry; capture never blocks on the network
 - **Pure Go static binary**: no CGO (except the opt-in macOS tray), no
   libudev, everything vendored — builds offline, cross-compiles trivially
 - **Three platforms**: full functionality on Linux / macOS / Windows (see the
@@ -398,6 +402,9 @@ or after positional arguments.
   use); the `peer` field routes requests over the mesh channel
 - [AI agents (MCP)](docs/en/ai-agents.md) — plug serialtap into an agent:
   the `serialtap mcp` tool set, client config, skill install, JSON outputs
+- [Log shipping](docs/en/log-sinks.md) — mirror capture to Loki,
+  VictoriaLogs, Elasticsearch, Graylog, Splunk, OTLP, Syslog or Datadog
+  (bounded async queues); every sink field and backend example
 - [Waveform guide](docs/en/waveform-guide.md) — the panel oscilloscope from
   zero to reading charts: auto-detection, custom-extraction regex tutorial
   (templates + live preview), interpretation methods and examples (the panel's

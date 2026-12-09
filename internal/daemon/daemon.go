@@ -19,6 +19,7 @@ import (
 	"github.com/mickeyzzc/serialtap/internal/logstore"
 	"github.com/mickeyzzc/serialtap/internal/pause"
 	"github.com/mickeyzzc/serialtap/internal/signature"
+	"github.com/mickeyzzc/serialtap/internal/sink"
 )
 
 // daemon: run 命令的可测核心。每 tick 枚举设备、起停采集器、热重载暂停清单。
@@ -28,6 +29,7 @@ type daemon struct {
 	eng        *signature.SignatureEngine
 	pause      *pause.PauseState
 	pauseMTime time.Time
+	sinks      *sink.Manager // 日志外发（可选；Tap 非阻塞）
 	collectors map[string]*collector.Collector
 	namesUsed  map[string]bool
 	prevInst   map[string]string // 名 → "key\x00tty"：同名牌换实例 = 物理板更换（换板事件）
@@ -98,12 +100,18 @@ func New(cfg config.Config, excl []*regexp.Regexp,
 	if err != nil {
 		return nil, err
 	}
+	// 外发目标在守护启动时一次构建：配置错误立即失败，而不是运行期静默丢
+	sk, err := sink.New(cfg.Sinks, logf)
+	if err != nil {
+		return nil, err
+	}
 	return &daemon{
 		cfg:        cfg,
 		excl:       excl,
 		eng:        signature.New(cfg.ExtraSigs),
 		pause:      pfile,
 		pauseMTime: mtime,
+		sinks:      sk,
 		collectors: map[string]*collector.Collector{},
 		namesUsed:  map[string]bool{},
 		prevInst:   map[string]string{},
@@ -184,6 +192,8 @@ func (d *daemon) Tick() {
 			d.logf("[watch] 建目录失败 %s: %v", name, err)
 			continue
 		}
+		// 日志外发 tap：非阻塞入队；未配置 sinks 时返回 nil（零开销）
+		w.SetTap(d.sinks.Tap(name))
 		c := collector.NewCollector(inf, d.cfg, w, d.eng, d.pause, d.logf)
 		d.collectors[inf.Key] = c
 		// 换板检测：同名牌下的实例 key 变了 = 物理板被换过（同型号板共享内置
@@ -271,6 +281,8 @@ func (d *daemon) Shutdown() {
 	case <-time.After(30 * time.Second):
 		d.logf("[watch] Shutdown 兜底：采集器 30s 未全部退出，放弃等待继续退出")
 	}
+	// 采集器停了再收尾外发：把已入队的日志尽量发完（有界）
+	d.sinks.Close()
 }
 
 // Collectors: 当前活跃采集器数量（巡检/测试用）。

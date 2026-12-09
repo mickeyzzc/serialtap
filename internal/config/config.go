@@ -50,6 +50,33 @@ type Config struct {
 
 	// Warnings: 加载期告警（未知键等），非配置项。调用方（cli）负责展示。
 	Warnings []string `json:"-"`
+
+	// Sinks: 日志外发目标（可选）。每行日志异步转发到中心日志系统，
+	// 队列有界、不阻塞采集。空 = 只落本地文件（默认行为）。
+	Sinks []SinkConfig `json:"sinks"`
+}
+
+// SinkConfig: 一个日志外发目标的配置。Type 决定用哪些字段，其余留空即可。
+// 全部导出器均为纯 Go 实现（HTTP / syslog），无需额外依赖。
+type SinkConfig struct {
+	Type    string `json:"type"`    // loki | victorialogs | elasticsearch | graylog | splunk-hec | otlp-http | syslog | datadog
+	URL     string `json:"url"`     // 服务地址（syslog 为 host:port 或 udp://host:port）
+	Network string `json:"network"` // syslog: udp（默认）| tcp
+	Index   string `json:"index"`   // elasticsearch 索引（默认 serialtap）
+	Token   string `json:"token"`   // splunk HEC token / datadog API key
+	Tenant  string `json:"tenant"`  // loki X-Scope-OrgID / victorialogs AccountID
+	// Labels: 额外静态标签/字段（loki 进 stream labels，其余进结构化字段）。
+	Labels map[string]string `json:"labels"`
+	// Headers: 额外 HTTP 头（认证等）。
+	Headers            map[string]string `json:"headers"`
+	Username           string            `json:"username"`
+	Password           string            `json:"password"`
+	InsecureSkipVerify bool              `json:"insecure_skip_verify"` // 自签 HTTPS（仅测试/内网）
+	TimeoutS           int               `json:"timeout_s"`            // 单次发送超时（默认 10）
+	Batch              int               `json:"batch"`                // 每批条数（默认 200）
+	FlushMs            int               `json:"flush_ms"`             // 批量间隔（默认 1000）
+	Queue              int               `json:"queue"`                // 队列深度（默认 4096，满则丢弃并计数）
+	Events             *bool             `json:"events"`               // 是否转发 events 通道（默认 true）
 }
 
 func DefaultConfig() Config {
