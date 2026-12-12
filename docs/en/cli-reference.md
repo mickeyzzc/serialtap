@@ -126,8 +126,18 @@ serialtap mesh status [--json] [--sock S]   # aggregate: every peer + its boards
 serialtap mesh keygen                       # print a fresh passphrase for mesh_key
 serialtap mesh forward <peer> <RE> [--sock S]  # local TCP endpoint → peer's board
 serialtap mesh pair [--sock S]                 # pairing overview: pending/approved/revoked
-serialtap mesh approve <id|name> [--sock S]    # approve a pending pairing
+serialtap mesh approve <id|name> [--access ro|rw] [--sock S]    # approve a pending pairing
 serialtap mesh revoke  <id|name> [--sock S]    # revoke an approved peer (drops its conns)
+serialtap mesh admin [--json] [--sock S]        # pairing/access matrix + authority state
+serialtap mesh code [--sock S]                  # generate a one-time pairing code (5 min)
+serialtap mesh claim <CODE> [--sock S]          # enter another machine's code: approve both ways
+serialtap mesh authority init [--key-file F]    # generate the authority key, print config snippets
+serialtap mesh authority status [--sock S]      # pin fingerprint / is authority / epoch
+serialtap mesh authority grant  <approver> <peer> [--access ro|rw] [--sock S]
+serialtap mesh authority revoke <approver> <peer> [--sock S]
+serialtap mesh authority push [--sock S]        # re-broadcast the current policy
+serialtap mesh authority export [--sock S]      # print the current signed policy (JSON)
+serialtap mesh authority apply --file F [--sock S]
 ```
 
 `status` shows one row per peer (name, id, addr, online/offline, latency) with
@@ -143,6 +153,10 @@ knocks (with the exact `approve` command to copy), `approve` lets a peer in
 (effective within one knock cycle, ≤30 s), `revoke` cuts an approved peer off
 immediately. `<id|name>` accepts a node id prefix or name. The panel's mesh
 section shows pending knocks with ✓/✗ buttons.
+
+`admin` prints the authority state and the full pairing table (with each peer's access level). `code`/`claim` pair both directions in one step: one machine generates an 8-char code (5 minutes, single use, at most 5 attempts) and the other enters it, approving both sides; the code only proves the operator controls both machines, while the channel is still encrypted by `mesh_key`.
+
+`authority` is the policy surface of the highest-privilege node: the private key lives only on the authority, every other node pins its public key with a single-valued `mesh_authority_pubkey`. `grant/revoke <approver> <peer>` changes approvals **between any two nodes** (the approver's table for that peer); policies carry a monotonic `epoch` and are broadcast to every online peer. `push` re-broadcasts, `export/apply` move a policy to offline nodes. Push failures are only listed in the output; nodes catch up on reconnect. The authority cannot bypass `mesh_access`.
 
 ## `status` — daemon state
 

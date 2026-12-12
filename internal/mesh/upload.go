@@ -84,7 +84,7 @@ func (n *Node) handleUpload(ch *Channel, payload []byte) error {
 	}
 	// 只读接入（#69）：上传直写本机磁盘，与写命令同权——ro 不能被 ftUp
 	// 直传帧绕过，在此咽喉拒绝（拒绝 ack 与非法名同款 LastSeq=-1）。
-	if n.readOnly() {
+	if n.accessFor(ch.PeerID()) == "ro" {
 		n.logf("[mesh] 拒绝只读节点的上传 %s/%s（%s）", uf.SID, uf.Name, ch.PeerAddr())
 		return ch.Send(ftUpAck, mustJSON(upAckFrame{SID: uf.SID, Name: uf.Name, LastSeq: -1}))
 	}

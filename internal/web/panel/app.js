@@ -12,6 +12,7 @@ import { syncFmPeers } from "./flash.js";
 import { openCfg } from "./cfg.js";
 import { isOnboarded, openOnboard } from "./onboard.js";
 import "./events.js";
+import { renderMeshAdmin, refreshMeshAdmin, initMeshView } from "./mesh.js";
 import "./help.js";
 
 applyStaticI18n();
@@ -19,7 +20,7 @@ $("btnLang").textContent = LANG === "en" ? t("中文") : "EN";
 $("btnLang").onclick = () => { localStorage.setItem("st_lang", LANG === "en" ? "zh" : "en"); location.reload(); };
 
 // —— 视图路由：总览（发现问题）| 设备（管理/调试）| 日志（干活）| 波形（观测）——
-const VIEWS = ["overview", "devices", "logs", "wave"];
+const VIEWS = ["overview", "devices", "logs", "wave", "mesh"];
 export function setView(v, fromHash){
   if (!VIEWS.includes(v)) v = "overview";
   setViewName(v);
@@ -28,6 +29,7 @@ export function setView(v, fromHash){
   for (const s of VIEWS) $("view-" + s).classList.toggle("hidden", s !== v);
   if (v === "logs"){ syncLogGrid(); renderLogs(); }
   if (v === "wave"){ syncWaveGrid(); }
+  if (v === "mesh"){ refreshMeshAdmin(); }
   if (v === "devices"){ renderDevTable(); }
   if (v === "overview"){ renderIssues(); renderHero(); renderGuide(); }
 }
@@ -94,6 +96,7 @@ export function pollMesh(){
     syncWaveDevSel();
     updateKpis();
     syncFmPeers();      // 刷机弹窗目标节点下拉
+    if (view === "mesh") refreshMeshAdmin();
     if (view === "devices") renderDevTable();
     if (detailDev) renderDetail();
     if (view === "logs"){ syncLogGrid(); renderLogs(); }  // 远程设备上线立刻进工作台
@@ -108,6 +111,7 @@ export function pollMesh(){
   }).catch(() => {});
 }
 setInterval(pollMesh, 6000); pollMesh();
+initMeshView();
 
 // —— 键盘直达：1..4 切视图、/ 聚焦日志搜索、c 配置速览、F 大图冻结、Esc 关弹窗/菜单 ——
 // 输入态（input/select/textarea）与弹窗打开时不抢键。
@@ -129,6 +133,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "2") setView("devices");
   else if (e.key === "3") setView("logs");
   else if (e.key === "4") setView("wave");
+  else if (e.key === "5") setView("mesh");
   else if (e.key === "/"){ e.preventDefault(); setView("logs"); $("logSearch").focus(); $("logSearch").select(); }
   else if (e.key === "c" || e.key === "C") openCfg();
   else if (e.key === "f" || e.key === "F"){ if (view === "wave" && waveMode === "big") $("waveFreeze").onclick(); }

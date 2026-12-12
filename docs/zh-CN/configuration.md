@@ -44,6 +44,10 @@ serialtap 用一个 JSON 文件配置。仓库根目录带了一份带注释的�
 | `mesh_announce_s` | int | `5` | beacon 广播间隔秒。连续 3 个间隔未见的 peer 从注册表摘除（静态种子不过期）。 |
 | `mesh_peers` | []string | `[]` | 静态种子 peer（`"host:port"`）——广播发现被 AP 隔离/跨网段掐断时的兜底；广播发现仍并行工作。首次握手成功后学到节点身份。 |
 | `mesh_auto_approve` | bool | `false` | 配对自动批准。`false`（默认）：同密钥节点来话即敲门——批准（`serialtap mesh approve <id>` 或面板 ✓）前操作一概拒绝；授权表持久化于 `<root>/.mesh-peers.json`。`true`：持钥即信任，不再提示（配对功能之前的行为）。 |
+| `mesh_authority_pubkey` | string | `""` | 最高权限节点（authority）的 Ed25519 公钥（base64）。**单值字段**：一个节点只能 pin 一个 authority，全网所有节点应配同一个值。空 = 不启用 authority。由 `serialtap mesh authority init` 生成。 |
+| `mesh_authority_key_file` | string | `""` | 仅 authority 节点：私钥文件路径（0600）。其余节点必须留空；配了私钥就必须有匹配的 `mesh_authority_pubkey`，否则启动报错。 |
+| `mesh_new_peer_access` | string | `"ro"` | 新批准 peer 的默认接入级别：`ro` 只读（默认，最小权限）/ `rw` 可写。显式 `mesh approve --access` 覆盖；已有 peer 无参重批不会被降级。 |
+| `mesh_auto_approve_access` | string | `""` | `mesh_auto_approve: true` 时自动批准授予的级别：`ro`/`rw`；空 = 跟随 `mesh_new_peer_access`。用于“持钥即信任但只读”。 |
 | `dtr_hold` | [string] | `[]` | open 后**保持** DTR+RTS 断言的设备正则（匹配 tty / key / by-id / 名字任一）。默认全部释放——CH340 的 RTS 接 EN、ESP 原生 USB-JTAG 的 DTR/RTS 有复位语义；但 pico-sdk（RP2040）的 USB CDC 以 DTR 判断"主机在听"，释放会导致固件静默丢弃全部输出（2026-09-27 rp2040-zero 实测）。坏正则跳过并告警。 |
 | `sinks` | [{type, …}] | `[]` | 把采集到的行/事件镜像到中心日志系统（Loki、VictoriaLogs、Elasticsearch、Graylog、Splunk、OTLP、Syslog、Datadog）。异步且有界，采集永不阻塞。详见 [log-sinks.md](log-sinks.md)。 |
 

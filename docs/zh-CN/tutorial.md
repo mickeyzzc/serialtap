@@ -121,11 +121,15 @@ serialtap mesh approve <节点ID>            # 对端敲门后批准（或面板
 serialtap status --peer bench-a            # 查看对端设备
 serialtap flash --peer bench-a <镜像>      # 远程刷机（镜像自动加密上传）
 serialtap at --peer bench-a <RE>           # 远程串口控制台
+serialtap mesh code                        # 一台生成一次性配对码
+serialtap mesh claim <码>                  # 另一台输入：双向批准
 ```
 
 总览页显示整个 mesh 拓扑；待授权请求同时出现在问题中心，可直接批准/拒绝。
 节点可声明 `"mesh_access": "ro"` 只读接入——远端只能看，写命令/隧道/上传
 一律拒。信任边界与配对语义见[架构·安全模型](architecture.md#安全模型总览)。
+
+需要集中管理授权时，指定**唯一一台**最高权限节点：`serialtap mesh authority init` 生成密钥，其余节点只 pin 公钥。面板 mesh 视图可从 authority 修改任意节点之间的授权（批准/撤销、只读/可写），并支持一次性配对码。
 
 ## 6. 常见问题速查
 

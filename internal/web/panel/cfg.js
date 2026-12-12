@@ -17,6 +17,7 @@ function cfgGroups(){
   const c = cfgInfo || {}, m = c.mesh || {};
   const off = '<span class="muted">' + t("关") + '</span>';
   const extraN = (c.signatures_extra || []).length;
+  const val = m.authority_fp ? cfgEsc(m.authority_fp) + (m.authority_key ? t("（本机持钥）") : "") : off;
   return `
     <div class="cgroup"><div class="cgt">${t("日志与留存")}</div>
       ${cfgRow(t("日志根目录 root"), cfgEsc(c.root))}
@@ -47,7 +48,10 @@ function cfgGroups(){
       ${m.enabled ? cfgRow(t("端口 mesh_port"), cfgEsc(m.port)) : ""}
       ${m.enabled ? cfgRow(t("本节点接入权限"), m.access === "ro" ? t("只读 ro") : t("读写 rw")) : ""}
       ${m.enabled ? cfgRow(t("配对"), m.auto_approve ? t("同密钥自动批准") : t("需手动批准（mesh pair/approve）")) : ""}
+      ${m.enabled ? cfgRow(t("新 peer 默认"), m.new_peer_access === "ro" ? t("只读 ro") : t("可写 rw")) : ""}
+      ${m.enabled && m.auto_approve ? cfgRow(t("自动批准授予"), m.auto_approve_access ? (m.auto_approve_access === "ro" ? t("只读 ro") : t("可写 rw")) : t("跟随新 peer 默认")) : ""}
       ${m.enabled ? cfgRow(t("静态种子"), (m.peers || []).length ? cfgEsc((m.peers || []).join("  ")) : '<span class="muted">—</span>') : ""}
+      ${m.enabled ? cfgRow(t("最高权限节点"), val) : ""}
       ${m.enabled ? cfgRow("key " + t("指纹"), cfgEsc(m.key_fp)) : ""}
     </div>
     <div id="cfgFoot">serialtap v${cfgEsc(c.version)} · ${t("Web 面板")} ${cfgEsc(c.web_addr)} · ${t("控制 socket")} ${cfgEsc(c.control_socket)}${c.config_file ? "<br>" + t("配置文件") + " " + cfgEsc(c.config_file) + " · " + t("修改后需重启守护生效") : ""}</div>`;

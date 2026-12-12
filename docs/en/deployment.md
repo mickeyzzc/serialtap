@@ -186,6 +186,12 @@ When `mesh_enabled` is set the daemon opens **TCP and UDP on `mesh_port`**
 - Router **AP/client isolation** blocks all station-to-station traffic and
   therefore mesh entirely; if the hosts can still route to each other,
   configure `mesh_peers` static seeds on both sides.
+- **Authority node**: the private key defaults to
+  `~/.config/serialtap/mesh-authority.key` (0600) and belongs only on the
+  authority machine; never put it in the logs root or a synced folder. On
+  Windows, verify the file ACL allows only the current user. Every other node
+  sets only `mesh_authority_pubkey` (the same value everywhere). Treat the key
+  like `mesh_key`: encrypt backups.
 
 ## Troubleshooting
 

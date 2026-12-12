@@ -130,8 +130,9 @@ Linux 无托盘（systray 需 libappindicator）——用 Web 面板替代。
 `serialtap run` 内置观测面板（默认 **http://127.0.0.1:8801/**，`--web off` 关闭），
 守护进程经手的一切可视化查看，且操作全覆盖：
 
-- **四视图导航**：**总览**（先看有什么问题）→ **设备**（管理与调试）→
-  **日志**（多机工作台）→ **波形**；`#overview`/`#devices`/`#logs`/`#wave` 可直达
+- **五视图导航**：**总览**（先看有什么问题）→ **设备**（管理与调试）→
+  **日志**（多机工作台）→ **波形** → **mesh**（配对与权限）；
+  `#overview`/`#devices`/`#logs`/`#wave`/`#mesh` 可直达
 - **问题中心（总览）**：全网聚合成一条条可操作的问题——守护不可达、设备静默
   超 5 分钟、重开 ≥3、采集暂停/串口让出、从未收到数据、mesh 节点离线、待授权
   配对、近 30 分钟崩溃/错误事件。每条带严重度、一句解释、证据行（设备/端口/
@@ -214,6 +215,25 @@ Web 面板会多出一个 **mesh** 区：每个 peer 及其板子、远程日志
 `rw` 可写不变。授权表
 持久化在 `<root>/.mesh-peers.json`；`mesh revoke` 撤销已批 peer 并立即掐断
 其活动连接。`"mesh_auto_approve": true` 可回到"持钥即信任"（不再提示）。
+
+**最高权限节点（authority）与 Web 配对中心。** 全网可指定**唯一一台**最高权限节点：它持有 Ed25519 私钥，其余节点只 pin 公钥（`"mesh_authority_pubkey"` 是单值字段——一台节点不可能同时信任两个 authority；authority 本机另配 `"mesh_authority_key_file"`）。authority 签名的策略带单调递增 `epoch`，可批准/撤销**任意节点之间**的配对（例如让 rpi400 批准 notebook-asus），各节点验签后只执行涉及自己的动作，旧 epoch 自动丢弃。策略帧先于配对闸门处理，所以 authority 能修复“尚未配对”的节点；它**不绕过** `mesh_access`（ro 节点依旧只读）。
+
+```bash
+serialtap mesh authority init            # 生成密钥，打印各节点配置片段
+serialtap mesh authority status          # 本机 pin / 是否 authority / epoch
+serialtap mesh authority grant rpi400 notebook-asus --access ro
+serialtap mesh authority revoke rpi400 notebook-asus
+serialtap mesh authority push            # 重新广播（离线节点重连后也会补发）
+```
+
+Web 面板新增 **mesh** 视图：节点矩阵（两个方向的授权状态、接入级别、在线延迟）、待授权队列（批准时选取只读/可写）、authority 策略控制台（仅 authority 节点可见），以及**一次性配对码**：
+
+```bash
+serialtap mesh code                      # 一台生成 8 位码（5 分钟、单次、限 5 次）
+serialtap mesh claim ABCD2345            # 另一台输入，双向一次批准
+```
+
+配对码只证明操作者同时掌握两台机器，信道仍由 `mesh_key` 加密。`mesh approve <id> --access ro` 可把单个 peer 收紧为只读（节点级 `mesh_access` 仍是上限）。新批准的 peer 默认即只读（`mesh_new_peer_access: ro`）；开启 `mesh_auto_approve` 时，授予级别可用 `mesh_auto_approve_access` 单独收窄。
 
 安全模型速记（细节见 `docs/zh-CN/architecture.md`）：
 

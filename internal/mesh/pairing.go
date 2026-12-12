@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -22,10 +23,11 @@ const pendingTTL = 24 * time.Hour
 
 // PairEntry: 单个 peer 的授权记录。
 type PairEntry struct {
-	ID   string    `json:"id"`
-	Name string    `json:"name"`
-	Addr string    `json:"addr"` // 最近一次敲门的来源
-	At   time.Time `json:"at"`   // 最近一次敲门/批准时间
+	ID     string    `json:"id"`
+	Name   string    `json:"name"`
+	Addr   string    `json:"addr"`             // 最近一次敲门的来源
+	At     time.Time `json:"at"`               // 最近一次敲门/批准时间
+	Access string    `json:"access,omitempty"` // 该 peer 的接入级别：""/"rw" = 默认，ro = 只读（节点级 mesh_access 仍是上限）
 }
 
 // pairFile: 持久化形状。
@@ -99,7 +101,7 @@ func (s *PairStore) saveLocked() error {
 
 // Knock: 敲门（来话握手成功即调用）。已批准→true；已拒绝→false 不改状态；
 // 否则记 pending 并返回 false。autoApprove=true 时直接批准（PSK-only 旧行为）。
-func (s *PairStore) Knock(id, name, addr string, autoApprove bool) bool {
+func (s *PairStore) Knock(id, name, addr string, autoApprove bool, autoAccess ...string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
@@ -117,7 +119,11 @@ func (s *PairStore) Knock(id, name, addr string, autoApprove bool) bool {
 		return false
 	}
 	if autoApprove {
-		s.f.Approved[id] = PairEntry{ID: id, Name: name, Addr: addr, At: now}
+		acc := ""
+		if len(autoAccess) > 0 {
+			acc = autoAccess[0]
+		}
+		s.f.Approved[id] = PairEntry{ID: id, Name: name, Addr: addr, At: now, Access: acc}
 		_ = s.saveLocked()
 		return true
 	}
@@ -136,7 +142,14 @@ func (s *PairStore) Approved(id string) bool {
 
 // Approve: 批准一个 pending/任意已知 id（按 id 唯一前缀或名字匹配）。
 // 返回批准的 id。
-func (s *PairStore) Approve(selector string) (string, error) {
+func (s *PairStore) Approve(selector string, access ...string) (string, error) {
+	acc := ""
+	if len(access) > 0 {
+		acc = access[0]
+	}
+	if acc != "" && acc != "ro" && acc != "rw" {
+		return "", fmt.Errorf("access 只能是 ro/rw（得到 %q）", acc)
+	}
 	id, err := s.resolve(selector)
 	if err != nil {
 		return "", err
@@ -151,6 +164,9 @@ func (s *PairStore) Approve(selector string) (string, error) {
 		st = PairEntry{ID: id, At: time.Now()}
 	}
 	st.At = time.Now()
+	if acc != "" {
+		st.Access = acc
+	}
 	s.f.Approved[id] = st
 	delete(s.f.Pending, id)
 	delete(s.f.Revoked, id)
@@ -175,6 +191,69 @@ func (s *PairStore) Revoke(selector string) (string, error) {
 	if st.ID == "" {
 		return "", fmt.Errorf("未知 peer %q", selector)
 	}
+	st.At = time.Now()
+	s.f.Revoked[id] = st
+	delete(s.f.Approved, id)
+	delete(s.f.Pending, id)
+	if err := s.saveLocked(); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// ApproveID: 按完整 ID 直接批准（不要求对方敲过门）。authority 策略、
+// 配对码与 Web 矩阵都按 ID 操作：未知 ID 也要能预先授权。
+func (s *PairStore) ApproveID(id string, access ...string) (string, error) {
+	id = strings.TrimSpace(id)
+	if id == "" || len(id) > 64 || strings.ContainsAny(id, " \t\r\n") {
+		return "", fmt.Errorf("非法节点 ID %q", id)
+	}
+	acc := ""
+	if len(access) > 0 {
+		acc = access[0]
+	}
+	if acc != "" && acc != "ro" && acc != "rw" {
+		return "", fmt.Errorf("access 只能是 ro/rw（得到 %q）", acc)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.f.Pending[id]
+	if st.ID == "" {
+		st = s.f.Revoked[id]
+	}
+	if st.ID == "" {
+		st = PairEntry{ID: id}
+	}
+	st.ID = id
+	st.At = time.Now()
+	if acc != "" {
+		st.Access = acc
+	}
+	s.f.Approved[id] = st
+	delete(s.f.Pending, id)
+	delete(s.f.Revoked, id)
+	if err := s.saveLocked(); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// RevokeID: 按完整 ID 撤销/预先拒绝（未知 ID 也登记进拒绝名单）。
+func (s *PairStore) RevokeID(id string) (string, error) {
+	id = strings.TrimSpace(id)
+	if id == "" || len(id) > 64 || strings.ContainsAny(id, " \t\r\n") {
+		return "", fmt.Errorf("非法节点 ID %q", id)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.f.Pending[id]
+	if st.ID == "" {
+		st = s.f.Approved[id]
+	}
+	if st.ID == "" {
+		st = PairEntry{ID: id}
+	}
+	st.ID = id
 	st.At = time.Now()
 	s.f.Revoked[id] = st
 	delete(s.f.Approved, id)
@@ -220,6 +299,14 @@ func (s *PairStore) resolve(selector string) (string, error) {
 
 func hasPrefix(s, p string) bool {
 	return len(s) >= len(p) && s[:len(p)] == p
+}
+
+// Entry: 单个 peer 的授权记录（不存在 = false）。
+func (s *PairStore) Entry(id string) (PairEntry, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.f.Approved[id]
+	return e, ok
 }
 
 // Overview: 全部授权状态快照（展示用，按 Approved→Pending→Revoked 分组）。

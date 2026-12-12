@@ -31,5 +31,9 @@
   "mesh_announce_s": 5,
   "mesh_peers": [],
   "mesh_auto_approve": false,
+  "mesh_authority_pubkey": "serialtap mesh authority init 生成的 Ed25519 公钥（全网唯一，所有节点一致）",
+  "mesh_authority_key_file": "",
+  "mesh_new_peer_access": "ro",
+  "mesh_auto_approve_access": "",
   "sinks": []
 }

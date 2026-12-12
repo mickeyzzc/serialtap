@@ -25,6 +25,7 @@ internal/cli/              subcommand dispatch, flag parsing, command orchestrat
    │     ├── internal/flash/       esptool command building/execution, flasher_args.json parsing
    │     └── internal/pause/       PAUSED file + pattern state
    ├── internal/ctl/           control socket server/client (JSON lines; AF_UNIX on Windows)
+    ├── internal/authority/    authority identity and signed policies (Ed25519 pin, monotonic epoch, canonical JSON)
    ├── internal/web/           observation & operations panel (SSE live tail, flash upload, cmd forwarding)
    │     └── internal/mesh/    opt-in LAN mesh: UDP beacon discovery + PSK-encrypted channel; a peer is a third front-end over the same handler (uploads, tail bridging, proxy tunnels)
    ├── internal/tray/          tray/menu bar (darwin+cgo embedded in run; Windows systray process; stubs elsewhere)
@@ -260,6 +261,7 @@ identically local or remote.
   takes effect immediately. `mesh_auto_approve: true` collapses the model back
   to key-only trust. `mesh status` shows both directions (`auth` /
   `peer_authed`, "双向✓" when each side approved the other).
+- **Authority node**: the mesh pins one Ed25519 public key (`mesh_authority_pubkey`, single-valued); the private key lives only on the authority (`mesh_authority_key_file`). Policies signed by the authority (monotonic epoch) can approve or revoke pairings **between any two nodes**; policy frames are handled before the pairing gate so they can bootstrap nodes that are not paired yet, but the signature, not the sender's identity, is the source of authorization. A node applies only actions whose approver is itself, rejects older epochs and persists the highest seen. The authority does not change the ro/rw verdict of `mesh_access`. A one-time pairing code (`mesh code`/`mesh claim`) pairs both directions with an 8-char code: short-lived, single-use, rate-limited, and the channel is still PSK-encrypted.
 - **Off by default**: with `mesh_enabled=false` no port is opened; the
   loopback-only posture is unchanged. CLI never holds the key — `--peer` just
   sets a field on the request, and the local daemon does the forwarding.
@@ -392,6 +394,7 @@ Three trust rings, each defended independently:
    use + TTL + startup sweep. Binding the panel to `0.0.0.0` and
    `mesh_auto_approve` are knowing trade-offs, called out in docs and startup
    warnings.
+   The authority private key is the highest-trust credential in the mesh: its holder can change any pairing, so protect it accordingly; each node pins exactly one authority, and nodes with different pins are separate trust domains.
 
 **Logging discipline**: mesh frame bodies (which may contain NVS secrets),
 keys, and anything beyond key fingerprints never reach the logs; device logs

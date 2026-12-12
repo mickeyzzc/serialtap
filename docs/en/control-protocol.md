@@ -33,7 +33,9 @@ scripts — from any language that can write a line to a socket.
 {
   "cmd": "status | pause | resume | release | flash | proxy | reopen | reset | mesh",
   "peer": "bench-a",         // optional: forward over the mesh channel to that node
-  "action": "stop",          // proxy only: stop passthrough (default = start)
+  "action": "stop",
+  "access": "ro",           // optional: access level for mesh-approve / authority grant
+  "target": "bench-b",      // optional: peer for authority grant/revoke          // proxy only: stop passthrough (default = start)
   "pattern": "regex, matched against tty / device name / by-path key / by-id",
   "for_ms": 300000,
   "until_idle": true,
@@ -47,6 +49,9 @@ scripts — from any language that can write a line to a socket.
 | `peer` | all | Node name / node id / unique prefix / `host:port` of a mesh peer. Present = the **local daemon** forwards the request over its encrypted mesh channel (it must have `mesh_enabled` and the same `mesh_key`); responses stream back identically, `flash` included. `proxy` with `peer` returns a **local** tunnel endpoint instead of the peer's loopback one. Remote `flash` uploads images readable on this machine first; remote `board dump` with an `OutPath` fetches the artifact back and writes it there. |
 | `pattern` | pause/resume/release/flash/proxy/reopen/reset | Device regex. Omitted on pause/resume = all devices. For the rest it is required and must match at least one live collector. |
 | `action` | proxy | `stop` = stop passthrough for matched devices; default = start. |
+| `target` | mesh-authority | Peer targeted by authority `grant`/`revoke` (`pattern` = approver). **Do not reuse `peer`**: `peer` triggers mesh forwarding. |
+| `access` | mesh-approve / mesh-authority grant | Access level for that peer, `ro` / `rw` (omitted = default rw; node-level `mesh_access` is still the ceiling). |
+| `policy` | mesh-authority apply | A signed policy document `{policy, sig}` for offline import. |
 | `all` | flash/reopen/reset | Execute one-by-one even when the pattern matches several devices (default: refuse and list the device names, protecting devices under test). |
 | `for_ms` | release | Re-acquire after this many milliseconds (instead of idle detection). |
 | `until_idle` | release | Re-acquire after the port has been idle (no other process holding it) for 3 continuous seconds. Used when `for_ms` is absent. |
@@ -88,6 +93,11 @@ auto-detect (esptool, or `flasher_args.json`'s `extra_esptool_args["--chip"]`).
 | `devices` | `status` only: per-device `{name, tty, key, state}` with state `collecting` / `paused` / `suspended` / `flashing`. |
 | `peers` | `mesh` only: per-peer `{id, name, addr, state(online/offline), static, latency_ms, devices[], err}` — the aggregate view behind `serialtap mesh status` and the panel's mesh section. |
 | `line` | `release` success carries the number of yielded collectors as a string here. |
+| `pairs` | `mesh-admin` only: the pairing table, each item `{id, name, addr, state(approved/pending/revoked), access, at}`. |
+| `authority` | `mesh-admin` / `mesh-authority` only: `{configured, fingerprint, is_authority, epoch, applied_at, last_actions}`. |
+| `self` | `mesh-admin` only: this node as `{id, name, state, access}`. |
+| `pair_code` / `code_exp` | `mesh-code` only: the one-time pairing code and its expiry (UnixMilli). |
+| `policy` | `mesh-authority export` only: the current signed policy. |
 
 ## Commands in detail
 
@@ -102,6 +112,12 @@ approval) / `approved` / `revoked`, each carrying `{id, name, addr, at}`.
 `mesh-approve`/`mesh-revoke` take the selector in `pattern` (node id prefix
 or name) and return the resolved id in `line`. These are also what the
 panel's pairing buttons send.
+
+### `mesh-admin` / `mesh-authority` / `mesh-code` / `mesh-claim` (local node only)
+
+`mesh-admin` returns the pairing table (`pairs`), the authority state (`authority`) and this node's identity (`self`) in one response; the panel's mesh view polls it. `mesh-authority` dispatches on `action`: `status` (default), `grant`/`revoke` (`pattern` = approver, `target` = peer, optional `access`), `push` (re-broadcast the current policy), `export`, `apply` (`policy`). Only a node holding the authority private key can sign.
+
+`mesh-code` generates an 8-char one-time pairing code (5 minutes, single use, at most 5 attempts); `mesh-claim` enters it on another node via `pattern`, approving both sides at once. The code does not replace `mesh_key`.
 
 ### `mesh` (local node only)
 

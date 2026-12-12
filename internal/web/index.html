@@ -16,6 +16,7 @@
     <span class="nv" data-v="devices">设备</span>
     <span class="nv" data-v="logs">日志</span>
     <span class="nv" data-v="wave">波形</span>
+    <span class="nv" data-v="mesh">mesh</span>
   </nav>
   <span id="hdRight">
     <span class="hdgroup">
@@ -27,7 +28,7 @@
       <button class="btn" id="btnConfig" title="查看运行配置（只读速览：日志/刷机/mesh/签名）">⚙ <span class="cfglbl">配置</span></button>
       <button class="btn" id="btnGuide" title="使用引导：首次安装、接入设备、认识问题中心">◎ <span class="cfglbl">指南</span></button>
       <button class="btn" id="btnLang" title="切换语言 · Switch language">EN</button>
-      <button class="btn" id="btnHelp" title="帮助 · 教程（总览/设备/日志/波形）">?</button>
+      <button class="btn" id="btnHelp" title="帮助 · 教程（总览/设备/日志/波形/mesh）">?</button>
     </span>
   </span>
 </header>
@@ -204,6 +205,28 @@
       </div>
     </div>
   </section>
+
+<!-- ═══ 视图五：mesh 配对与权限 ═══ -->
+<section id="view-mesh" class="hidden">
+    <div class="panel">
+      <div class="hd"><span class="t">mesh 配对与权限</span>
+        <span class="dim sub" id="meshAdminSum">节点 · 双向授权 · 最高权限节点</span>
+        <button class="btn sm ghost" id="meshAdminRefresh" style="margin-left:auto">刷新</button></div>
+      <div id="meshAuthCard"></div>
+      <div id="meshPendingBox"></div>
+      <div id="meshMatrix"></div>
+    </div>
+    <div class="ovgrid2" style="margin-top:14px">
+      <div class="panel" id="meshPolicyPanel" style="display:none">
+        <div class="hd"><span class="t">最高权限策略</span><span class="dim sub">authority 可修改任意节点之间的授权</span></div>
+        <div id="meshPolicyBox"></div>
+      </div>
+      <div class="panel">
+        <div class="hd"><span class="t">一次性配对码</span><span class="dim sub">两台机器各操作一次，双向批准</span></div>
+        <div id="meshCodeBox"></div>
+      </div>
+    </div>
+</section>
 </main>
 
 <div id="flashModal" class="modal hidden" role="dialog" aria-modal="true">
@@ -282,7 +305,7 @@
 
 <div id="helpModal" class="modal hidden" role="dialog" aria-modal="true">
   <div class="mbox" style="width:min(880px,94vw)">
-    <div class="mhd"><b>帮助 · 教程</b> <span class="dim" style="font-size:12px">总览 · 设备 · 日志 · 波形 · 提取策略</span>
+    <div class="mhd"><b>帮助 · 教程</b> <span class="dim" style="font-size:12px">总览 · 设备 · 日志 · 波形 · mesh · 提取策略</span>
       <button id="helpClose" style="margin-left:auto">关闭</button></div>
     <div class="mbody hbody" id="helpBody"></div>
   </div>

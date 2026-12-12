@@ -78,6 +78,9 @@ export let mesh = {enabled:false, peers:[]};
 export const setMesh = v => { mesh = v; };
 export let meshPending = [];   // 待授权配对请求（mesh-pair 查询）
 export const setMeshPending = v => { meshPending = v; };
+// mesh 管理视图：配对表（approved/pending/revoked）+ authority 状态 + 本机身份。
+export let meshAdmin = {pairs: [], authority: null, self: null};
+export const setMeshAdmin = v => { meshAdmin = v; };
 
 // —— 面板健康与设备页交互态 ——
 // daemonOK: 最近一次 /api/status 是否成功（问题中心据此区分"守护挂了"与"设备异常"）

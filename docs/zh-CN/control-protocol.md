@@ -29,7 +29,9 @@
 {
   "cmd": "status | pause | resume | release | flash | proxy | reopen | reset | mesh",
   "peer": "bench-a",         // 可选：经 mesh 加密信道转发到该节点执行
-  "action": "stop",          // 仅 proxy：停止透传（缺省 = 开启）
+  "action": "stop",
+  "access": "ro",           // 可选：mesh-approve / authority grant 的接入级别
+  "target": "bench-b",      // 可选：authority grant/revoke 的被授权方          // 仅 proxy：停止透传（缺省 = 开启）
   "pattern": "正则，匹配 tty / 设备名 / by-path key / by-id",
   "for_ms": 300000,
   "until_idle": true,
@@ -43,6 +45,9 @@
 | `peer` | 全部 | mesh 节点名 / 节点 id / 唯一前缀 / `host:port`。非空 = **本地守护**经它的 mesh 加密信道转发执行（本地须 `mesh_enabled` 且同 `mesh_key`）；响应（含 `flash` 的流式多行）原样回传。带 `peer` 的 `proxy` 返回**本地**隧道端点（而非对端回环端点）。远程 `flash` 会先把本机可读的镜像上传过去；远程 `board dump` 带 `OutPath` 时产物自动取回写本机该路径。 |
 | `pattern` | pause/resume/release/flash/proxy/reopen/reset | 设备正则。pause/resume 省略 = 全部设备。其余命令必填且须命中至少一个在线采集器。 |
 | `action` | proxy | `stop` = 停止匹配设备的透传；缺省 = 开启透传。 |
+| `target` | mesh-authority | authority `grant`/`revoke` 的被授权方节点（`pattern` = 授权方）。**不能复用 `peer`**：`peer` 会触发 mesh 转发。 |
+| `access` | mesh-approve / mesh-authority grant | 该 peer 的接入级别 `ro` / `rw`（省略 = 默认 rw；节点级 `mesh_access` 仍是上限）。 |
+| `policy` | mesh-authority apply | 已签名的策略文档 `{policy, sig}`，用于离线导入。 |
 | `all` | flash/reopen/reset | 模式匹配多台时仍逐台执行（默认拒绝并列出设备名，防误伤在测设备）。 |
 | `for_ms` | release | 这些毫秒后回采（替代空闲检测）。 |
 | `until_idle` | release | 端口连续空闲（无其他进程持有）3 秒后回采。`for_ms` 缺省时使用。 |
@@ -84,6 +89,11 @@
 | `devices` | 仅 `status`：每设备 `{name, tty, key, state}`，state 为 `collecting` / `paused` / `suspended` / `flashing`。 |
 | `peers` | 仅 `mesh`：每 peer `{id, name, addr, state(online/offline), static, latency_ms, devices[], err}` —— `serialtap mesh status` 与面板 mesh 区背后的聚合视图。 |
 | `line` | `release` 成功时把让出的采集器数量以字符串放在这里。 |
+| `pairs` | 仅 `mesh-admin`：配对表，每项 `{id, name, addr, state(approved/pending/revoked), access, at}`。 |
+| `authority` | 仅 `mesh-admin` / `mesh-authority`：`{configured, fingerprint, is_authority, epoch, applied_at, last_actions}`。 |
+| `self` | 仅 `mesh-admin`：本节点 `{id, name, state, access}`。 |
+| `pair_code` / `code_exp` | 仅 `mesh-code`：一次性配对码与过期时间（UnixMilli）。 |
+| `policy` | 仅 `mesh-authority export`：当前签名策略。 |
 
 ## 命令详解
 
@@ -93,6 +103,12 @@
 `revoked`，每项带 `{id, name, addr, at}`。`mesh-approve`/`mesh-revoke` 的
 选择器放 `pattern`（节点 id 前缀或名字），解析出的 id 回在 `line`。
 面板配对按钮发的就是这几条。
+
+### `mesh-admin` / `mesh-authority` / `mesh-code` / `mesh-claim`（仅本机节点）
+
+`mesh-admin` 一次返回配对表（`pairs`）、authority 状态（`authority`）与本机身份（`self`），面板 mesh 视图每轮拉它。`mesh-authority` 用 `action` 分派：`status`（默认）、`grant`/`revoke`（`pattern` = 授权方、`target` = 被授权方、`access` 可选）、`push`（重播当前策略）、`export`、`apply`（`policy`）。只有持有 authority 私钥的节点能签发。
+
+`mesh-code` 生成 8 位一次性配对码（5 分钟、单次、最多 5 次尝试），`mesh-claim` 在另一节点用 `pattern` 输入它：双方同时批准。码不替代 `mesh_key`。
 
 ### `mesh`（仅本机节点）
 

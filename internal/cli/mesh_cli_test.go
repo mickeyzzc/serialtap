@@ -1,15 +1,19 @@
 package cli
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/mickeyzzc/serialtap/internal/authority"
+	"github.com/mickeyzzc/serialtap/internal/config"
 	"github.com/mickeyzzc/serialtap/internal/ctl"
 	"github.com/mickeyzzc/serialtap/internal/mesh"
 )
@@ -73,6 +77,45 @@ func startMeshFakeServer(t *testing.T) (*meshFakeServer, string) {
 				return
 			}
 			respond(ctl.Response{OK: true, Line: req.Pattern})
+		case "mesh-admin":
+			respond(ctl.Response{OK: true,
+				Pairs: []ctl.PeerStatus{
+					{ID: "1a2b", Name: "bench-a", Addr: "192.168.63.10:8802", State: "pending", Access: "ro", At: 1700000000000},
+					{ID: "9f8e", Name: "bench-b", Addr: "192.168.63.11:8802", State: "approved", Access: "rw"},
+				},
+				Authority: &authority.Status{Configured: true, Fingerprint: "3c42e31f52f0631a", IsAuthority: true, Epoch: 2, AppliedAt: 1700000000000, LastActions: 1},
+				Self:      &ctl.PeerStatus{ID: "b33790b9", Name: "mickey-winpc", State: "online", Access: "rw"},
+			})
+		case "mesh-authority":
+			switch req.Action {
+			case "grant", "revoke":
+				if req.Pattern == "" || req.Target == "" {
+					respond(ctl.Response{OK: false, Error: "缺少 approver/target"})
+					return
+				}
+				respond(ctl.Response{OK: true, Line: "epoch=3 " + req.Action + " " + req.Pattern + "→" + req.Target,
+					Authority: &authority.Status{Configured: true, IsAuthority: true, Epoch: 3}})
+			case "push":
+				respond(ctl.Response{OK: true, Line: "epoch=2 已推送"})
+			case "export":
+				respond(ctl.Response{OK: true, Policy: &authority.SignedPolicy{Policy: authority.Payload{Epoch: 2}}})
+			case "apply":
+				if req.Policy == nil {
+					respond(ctl.Response{OK: false, Error: "缺少策略文档"})
+					return
+				}
+				respond(ctl.Response{OK: true, Line: "epoch=4 已应用"})
+			default:
+				respond(ctl.Response{OK: true, Authority: &authority.Status{Configured: true, IsAuthority: true, Epoch: 2}})
+			}
+		case "mesh-code":
+			respond(ctl.Response{OK: true, PairCode: "ABCD2345", CodeExp: time.Now().Add(5 * time.Minute).UnixMilli()})
+		case "mesh-claim":
+			if req.Pattern == "" {
+				respond(ctl.Response{OK: false, Error: "缺少配对码"})
+				return
+			}
+			respond(ctl.Response{OK: true, Line: "bench-a(1a2b)"})
 		default:
 			respond(ctl.Response{OK: true})
 		}
@@ -293,5 +336,167 @@ func TestMeshEnabledDaemonE2E(t *testing.T) {
 			t.Fatalf("远端设备未在 5s 内授权放行（最后退出码 %d）:\n%s", code, out)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestMeshAdminCLI(t *testing.T) {
+	_, sock := startMeshFakeServer(t)
+	out := captureStdout(t, func() {
+		if code := Run([]string{"mesh", "admin", "--sock", sock}); code != 0 {
+			t.Errorf("mesh admin 退出码 %d", code)
+		}
+	})
+	for _, want := range []string{"最高权限节点", "本机", "3c42e31f52f0631a", "epoch: 2", "bench-a", "bench-b", "待授权", "已授权", "access=rw"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("mesh admin 缺 %q:\n%s", want, out)
+		}
+	}
+	out = captureStdout(t, func() {
+		if code := Run([]string{"mesh", "admin", "--json", "--sock", sock}); code != 0 {
+			t.Errorf("mesh admin --json 退出码 %d", code)
+		}
+	})
+	var v ctl.Response
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &v); err != nil {
+		t.Fatalf("admin --json 不可解析: %v\n%s", err, out)
+	}
+	if len(v.Pairs) != 2 || v.Authority == nil || v.Self == nil {
+		t.Fatalf("admin --json 内容错误: %+v", v)
+	}
+}
+
+func TestMeshCodeClaimCLI(t *testing.T) {
+	fs, sock := startMeshFakeServer(t)
+	out := captureStdout(t, func() {
+		if code := Run([]string{"mesh", "code", "--sock", sock}); code != 0 {
+			t.Errorf("mesh code 退出码 %d", code)
+		}
+	})
+	if !strings.Contains(out, "ABCD2345") {
+		t.Fatalf("mesh code 输出错误:\n%s", out)
+	}
+	out = captureStdout(t, func() {
+		if code := Run([]string{"mesh", "claim", "ABCD2345", "--sock", sock}); code != 0 {
+			t.Errorf("mesh claim 退出码 %d", code)
+		}
+	})
+	if !strings.Contains(out, "bench-a(1a2b)") {
+		t.Fatalf("mesh claim 输出错误:\n%s", out)
+	}
+	fs.mu.Lock()
+	last := fs.last
+	fs.mu.Unlock()
+	if last.Cmd != "mesh-claim" || last.Pattern != "ABCD2345" {
+		t.Fatalf("claim 请求错误: %+v", last)
+	}
+}
+
+func TestMeshAuthorityCLI(t *testing.T) {
+	fs, sock := startMeshFakeServer(t)
+	out := captureStdout(t, func() {
+		if code := Run([]string{"mesh", "authority", "status", "--sock", sock}); code != 0 {
+			t.Errorf("authority status 退出码 %d", code)
+		}
+	})
+	if !strings.Contains(out, "is_authority=true") {
+		t.Fatalf("authority status 输出错误:\n%s", out)
+	}
+	out = captureStdout(t, func() {
+		if code := Run([]string{"mesh", "authority", "grant", "--access", "ro", "bench-a", "bench-b", "--sock", sock}); code != 0 {
+			t.Errorf("authority grant 退出码 %d", code)
+		}
+	})
+	if !strings.Contains(out, "epoch=3 grant bench-a→bench-b") {
+		t.Fatalf("authority grant 输出错误:\n%s", out)
+	}
+	fs.mu.Lock()
+	last := fs.last
+	fs.mu.Unlock()
+	if last.Pattern != "bench-a" || last.Target != "bench-b" || last.Access != "ro" {
+		t.Fatalf("grant 请求字段错误: %+v", last)
+	}
+	_ = captureStdout(t, func() { _ = Run([]string{"mesh", "authority", "revoke", "bench-a", "bench-b", "--sock", sock}) })
+	_ = captureStdout(t, func() { _ = Run([]string{"mesh", "authority", "push", "--sock", sock}) })
+	out = captureStdout(t, func() {
+		if code := Run([]string{"mesh", "authority", "export", "--sock", sock}); code != 0 {
+			t.Errorf("authority export 退出码 %d", code)
+		}
+	})
+	if !strings.Contains(out, "\"policy\"") || !strings.Contains(out, "\"epoch\": 2") {
+		t.Fatalf("authority export 输出错误:\n%s", out)
+	}
+	pol := filepath.Join(t.TempDir(), "policy.json")
+	pb := `{"policy":{"v":1,"epoch":4,"issued_at":1,"actions":[{"op":"approve","approver":"a","peer":"b"}]},"sig":"x"}`
+	if err := os.WriteFile(pol, []byte(pb), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out = captureStdout(t, func() {
+		if code := Run([]string{"mesh", "authority", "apply", "--file", pol, "--sock", sock}); code != 0 {
+			t.Errorf("authority apply 退出码 %d", code)
+		}
+	})
+	if !strings.Contains(out, "epoch=4 已应用") {
+		t.Fatalf("authority apply 输出错误:\n%s", out)
+	}
+}
+
+func TestMeshAuthorityInitCLI(t *testing.T) {
+	key := filepath.Join(t.TempDir(), "authority.key")
+	out := captureStdout(t, func() {
+		if code := Run([]string{"mesh", "authority", "init", "--key-file", key}); code != 0 {
+			t.Errorf("authority init 退出码 %d", code)
+		}
+	})
+	for _, want := range []string{"mesh_authority_pubkey", "mesh_authority_key_file", key} {
+		if !strings.Contains(out, want) {
+			t.Errorf("authority init 缺 %q:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(key); err != nil {
+		t.Fatalf("私钥文件未生成: %v", err)
+	}
+}
+
+func TestMeshCLIUsageErrors(t *testing.T) {
+	if code := Run([]string{"mesh", "authority"}); code != 1 {
+		t.Errorf("mesh authority 无子命令应退出 1，得到 %d", code)
+	}
+	if code := Run([]string{"mesh", "authority", "grant", "only-one"}); code != 1 {
+		t.Errorf("grant 缺参数应退出 1，得到 %d", code)
+	}
+	if code := Run([]string{"mesh", "claim"}); code != 1 {
+		t.Errorf("claim 缺参数应退出 1，得到 %d", code)
+	}
+}
+
+func TestPairEntriesToPeers(t *testing.T) {
+	now := time.Now()
+	got := pairEntriesToPeers(
+		[]mesh.PairEntry{{ID: "aa", Name: "A", Access: "ro", At: now}},
+		[]mesh.PairEntry{{ID: "bb", Name: "B"}},
+		[]mesh.PairEntry{{ID: "cc", Name: "C"}},
+	)
+	if len(got) != 3 || got[0].ID != "bb" || got[1].ID != "aa" || got[2].ID != "cc" {
+		t.Fatalf("顺序应为 pending→approved→revoked: %+v", got)
+	}
+	if got[1].Access != "ro" || got[1].At != now.UnixMilli() {
+		t.Fatalf("字段未透传: %+v", got[1])
+	}
+}
+
+func TestAuthorityFP(t *testing.T) {
+	if got := authorityFP(config.Config{}); got != "" {
+		t.Fatalf("未配置应为空: %q", got)
+	}
+	if got := authorityFP(config.Config{MeshAuthorityPubKey: "not-base64"}); got != "invalid" {
+		t.Fatalf("非法公钥应为 invalid: %q", got)
+	}
+	pub, err := authority.GenerateKey(filepath.Join(t.TempDir(), "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := authorityFP(config.Config{MeshAuthorityPubKey: base64.StdEncoding.EncodeToString(pub)})
+	if got != authority.Fingerprint(pub) {
+		t.Fatalf("指纹不一致: %q", got)
 	}
 }

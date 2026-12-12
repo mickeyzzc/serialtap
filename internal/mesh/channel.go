@@ -32,22 +32,26 @@ import (
 
 // 帧类型（1 字节，明文——路由分发需要先看类型；类型本身不是秘密）。
 const (
-	ftHello = 'H' // 明文握手: {"v","salt"}（仅客户端→服务端第一帧）
-	ftIdent = 'I' // 密封自报: 客户端 {"id","name","ts"} / 服务端 {"id","name"}
-	ftPing  = 'P' // 密封保活探测: {"t"} → ftPong
-	ftPong  = 'Q'
-	ftReq   = 'R' // 密封请求:  {"id":n,"req":ctl.Request}
-	ftResp  = 'S' // 密封响应:  {"id":n,"resp":ctl.Response}（流式命令多条同 id）
-	ftUp    = 'U' // 密封上传分块: {"sid","name","seq","total","b64"}
-	ftUpAck = 'A' // 密封上传确认: {"sid","name","last_seq"}
-	ftDown  = 'D' // 密封下载请求: {"token","name"}（token 限定本会话产物）
-	ftBlock = 'B' // 密封数据块: {"b64","eof"}（下载/尾随流共用）
-	ftTail  = 'T' // 密封尾随请求: {"device","kind"}
-	ftDial  = 'X' // 密封隧道拨号: {"key"} → ftDialAck
-	ftDialA = 'Y' // 密封隧道确认: {"ok","device","device_key","err"}；此后双向均为 ftWire
-	ftWire  = 'W' // 密封裸字节（隧道模式，payload=串口字节流）
-	ftPair  = 'Z' // 密封配对/链接: {"id","name","port"} → ftPairAck
-	ftPairA = 'z' // 密封配对应答: {"id","name","approved","auto"}
+	ftHello   = 'H' // 明文握手: {"v","salt"}（仅客户端→服务端第一帧）
+	ftIdent   = 'I' // 密封自报: 客户端 {"id","name","ts"} / 服务端 {"id","name"}
+	ftPing    = 'P' // 密封保活探测: {"t"} → ftPong
+	ftPong    = 'Q'
+	ftReq     = 'R' // 密封请求:  {"id":n,"req":ctl.Request}
+	ftResp    = 'S' // 密封响应:  {"id":n,"resp":ctl.Response}（流式命令多条同 id）
+	ftUp      = 'U' // 密封上传分块: {"sid","name","seq","total","b64"}
+	ftUpAck   = 'A' // 密封上传确认: {"sid","name","last_seq"}
+	ftDown    = 'D' // 密封下载请求: {"token","name"}（token 限定本会话产物）
+	ftBlock   = 'B' // 密封数据块: {"b64","eof"}（下载/尾随流共用）
+	ftTail    = 'T' // 密封尾随请求: {"device","kind"}
+	ftDial    = 'X' // 密封隧道拨号: {"key"} → ftDialAck
+	ftDialA   = 'Y' // 密封隧道确认: {"ok","device","device_key","err"}；此后双向均为 ftWire
+	ftWire    = 'W' // 密封裸字节（隧道模式，payload=串口字节流）
+	ftPair    = 'Z' // 密封配对/链接: {"id","name","port"} → ftPairAck
+	ftPairA   = 'z' // 密封配对应答: {"id","name","approved","auto"}
+	ftPolicy  = 'G' // 密封 authority 策略: authority.SignedPolicy → ftPolicyAck
+	ftPolicyA = 'g' // 密封策略应答: {"ok","error","epoch"}
+	ftClaim   = 'C' // 密封配对码认领: {"code"} → ftClaimAck
+	ftClaimA  = 'c' // 密封认领应答: {"ok","error","id","name"}
 )
 
 const (
@@ -124,12 +128,13 @@ type identFrame struct {
 // Channel: 一条已握手的加密信道。Send/Recv 各自并发安全（Send 互斥串行；
 // Recv 只应在单读循环里调用）。
 type Channel struct {
-	conn  net.Conn
-	aeads [2]cipher.AEAD // [0]=客户端→服务端方向, [1]=服务端→客户端方向
-	role  int            // 0=客户端（发送用 aeads[0]）, 1=服务端
-	tx    uint64         // 发送帧序（AAD 防重排/重放）
-	rx    uint64         // 期望的接收帧序
-	wmu   sync.Mutex
+	conn   net.Conn
+	aeads  [2]cipher.AEAD // [0]=客户端→服务端方向, [1]=服务端→客户端方向
+	role   int            // 0=客户端（发送用 aeads[0]）, 1=服务端
+	peerID string         // 握手后的对端节点 ID（接入权限按 peer 判定）
+	tx     uint64         // 发送帧序（AAD 防重排/重放）
+	rx     uint64         // 期望的接收帧序
+	wmu    sync.Mutex
 }
 
 // deriveConnKeys: 每连接 salt → 双向子钥。
@@ -204,6 +209,7 @@ func DialChannel(conn net.Conn, sec *Secrets, self Ident) (ch *Channel, peer Ide
 		return nil, Ident{}, errors.New("mesh 对端身份不完整")
 	}
 	_ = conn.SetDeadline(time.Time{})
+	ch.peerID = peerRaw.ID
 	return ch, Ident{ID: peerRaw.ID, Name: peerRaw.Name, Port: peerRaw.Port}, nil
 }
 
@@ -302,10 +308,14 @@ func AcceptChannel(conn net.Conn, sec *Secrets, self Ident, salts *saltCache) (c
 		return nil, Ident{}, err
 	}
 	_ = conn.SetDeadline(time.Time{})
+	ch.peerID = peerRaw.ID
 	return ch, Ident{ID: peerRaw.ID, Name: peerRaw.Name, Port: peerRaw.Port}, nil
 }
 
 // Send: 发送一帧（自动密封）。'H' 之外的明文帧不存在——握手后全部密封。
+// PeerID: 对端节点 ID（握手时登记）。
+func (c *Channel) PeerID() string { return c.peerID }
+
 func (c *Channel) Send(t byte, payload []byte) error {
 	return c.send(t, payload)
 }

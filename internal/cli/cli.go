@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/mickeyzzc/serialtap/internal/analyze"
+	"github.com/mickeyzzc/serialtap/internal/authority"
 	"github.com/mickeyzzc/serialtap/internal/board"
 	"github.com/mickeyzzc/serialtap/internal/collector"
 	"github.com/mickeyzzc/serialtap/internal/config"
@@ -427,16 +428,7 @@ func cmdRun(args []string) error {
 				return
 			}
 			approved, pending, revoked := node.PairInfo()
-			peers := []ctl.PeerStatus{}
-			conv := func(list []mesh.PairEntry, state string) {
-				for _, st := range list {
-					peers = append(peers, ctl.PeerStatus{ID: st.ID, Name: st.Name, Addr: st.Addr, State: state, At: st.At.UnixMilli()})
-				}
-			}
-			conv(pending, "pending")
-			conv(approved, "approved")
-			conv(revoked, "revoked")
-			respond(ctl.Response{OK: true, Peers: peers})
+			respond(ctl.Response{OK: true, Peers: pairEntriesToPeers(approved, pending, revoked)})
 		case "mesh-approve", "mesh-revoke":
 			if node == nil {
 				respond(ctl.Response{OK: false, Error: "mesh 未启用"})
@@ -454,6 +446,112 @@ func cmdRun(args []string) error {
 				return
 			}
 			respond(ctl.Response{OK: true, Line: id})
+		case "mesh-admin":
+			if node == nil {
+				respond(ctl.Response{OK: false, Error: "mesh 未启用"})
+				return
+			}
+			approved, pending, revoked := node.PairInfo()
+			ast := node.AuthorityInfo()
+			self := ctl.PeerStatus{ID: node.Self().ID, Name: node.Self().Name, State: "online", Access: node.AccessLabel()}
+			respond(ctl.Response{OK: true, Pairs: pairEntriesToPeers(approved, pending, revoked), Authority: &ast, Self: &self})
+		case "mesh-authority":
+			if node == nil {
+				respond(ctl.Response{OK: false, Error: "mesh 未启用"})
+				return
+			}
+			switch req.Action {
+			case "", "status":
+				ast := node.AuthorityInfo()
+				respond(ctl.Response{OK: true, Authority: &ast})
+			case "grant", "revoke":
+				if req.Pattern == "" || req.Target == "" {
+					respond(ctl.Response{OK: false, Error: "authority " + req.Action + " 需要 approver 与 peer"})
+					return
+				}
+				approver, err := node.ResolveNodeID(req.Pattern)
+				if err != nil {
+					respond(ctl.Response{OK: false, Error: "approver: " + err.Error()})
+					return
+				}
+				peer, err := node.ResolvePeerID(req.Target)
+				if err != nil {
+					respond(ctl.Response{OK: false, Error: "peer: " + err.Error()})
+					return
+				}
+				op := "approve"
+				if req.Action == "revoke" {
+					op = "revoke"
+				}
+				sp, err := node.SignAuthorityPolicy([]authority.Action{{Op: op, Approver: approver, Peer: peer, Access: req.Access}})
+				if err != nil {
+					respond(ctl.Response{OK: false, Error: err.Error()})
+					return
+				}
+				fails := node.PushAuthorityPolicy(sp)
+				line := fmt.Sprintf("epoch=%d %s %s→%s 已应用", sp.Policy.Epoch, op, approver, peer)
+				if len(fails) > 0 {
+					line += "；推送失败: " + strings.Join(fails, " | ")
+				}
+				ast := node.AuthorityInfo()
+				respond(ctl.Response{OK: true, Line: line, Authority: &ast})
+			case "push":
+				sp := node.CurrentAuthorityPolicy()
+				if sp == nil {
+					respond(ctl.Response{OK: false, Error: "没有可推送的 authority 策略"})
+					return
+				}
+				fails := node.PushAuthorityPolicy(*sp)
+				line := fmt.Sprintf("epoch=%d 已推送", sp.Policy.Epoch)
+				if len(fails) > 0 {
+					line += "；失败: " + strings.Join(fails, " | ")
+				}
+				ast := node.AuthorityInfo()
+				respond(ctl.Response{OK: true, Line: line, Authority: &ast})
+			case "export":
+				sp := node.CurrentAuthorityPolicy()
+				if sp == nil {
+					respond(ctl.Response{OK: false, Error: "没有可导出的 authority 策略"})
+					return
+				}
+				ast := node.AuthorityInfo()
+				respond(ctl.Response{OK: true, Policy: sp, Authority: &ast})
+			case "apply":
+				if req.Policy == nil {
+					respond(ctl.Response{OK: false, Error: "缺少策略文档"})
+					return
+				}
+				if err := node.ApplyAuthorityPolicy(*req.Policy); err != nil {
+					respond(ctl.Response{OK: false, Error: err.Error()})
+					return
+				}
+				ast := node.AuthorityInfo()
+				respond(ctl.Response{OK: true, Line: fmt.Sprintf("epoch=%d 已应用", req.Policy.Policy.Epoch), Authority: &ast})
+			default:
+				respond(ctl.Response{OK: false, Error: "未知 authority 操作: " + req.Action})
+			}
+		case "mesh-code":
+			if node == nil {
+				respond(ctl.Response{OK: false, Error: "mesh 未启用"})
+				return
+			}
+			code, exp, err := node.GeneratePairCode()
+			if err != nil {
+				respond(ctl.Response{OK: false, Error: err.Error()})
+				return
+			}
+			respond(ctl.Response{OK: true, PairCode: code, CodeExp: exp.UnixMilli()})
+		case "mesh-claim":
+			if node == nil {
+				respond(ctl.Response{OK: false, Error: "mesh 未启用"})
+				return
+			}
+			who, err := node.ClaimPairCode(req.Pattern)
+			if err != nil {
+				respond(ctl.Response{OK: false, Error: err.Error()})
+				return
+			}
+			respond(ctl.Response{OK: true, Line: who})
 		default:
 			respond(ctl.Response{OK: false, Error: "unknown cmd: " + req.Cmd})
 		}
@@ -465,17 +563,21 @@ func cmdRun(args []string) error {
 	// PSK 加密信道，任意 PC 管理所有 PC 接入的板子（--peer / mesh status）
 	if cfg.MeshEnabled {
 		node, err = mesh.NewNode(mesh.Options{
-			Name:        cfg.MeshName,
-			Port:        cfg.MeshPort,
-			Key:         cfg.MeshKey,
-			AnnounceS:   cfg.MeshAnnounceS,
-			StaticPeers: cfg.MeshPeers,
-			AutoApprove: cfg.MeshAutoApprove,
-			AccessMode:  cfg.MeshAccess, // ro = 只读接入：远端仅能读，写命令/隧道全拒
-			Root:        cfg.Root,
-			Forward:     handler,
-			Proxy:       d, // daemon 的 ProxyStart/Stop（隧道桥）
-			Logf:        stdoutLog,
+			Name:              cfg.MeshName,
+			Port:              cfg.MeshPort,
+			Key:               cfg.MeshKey,
+			AnnounceS:         cfg.MeshAnnounceS,
+			StaticPeers:       cfg.MeshPeers,
+			AutoApprove:       cfg.MeshAutoApprove,
+			AccessMode:        cfg.MeshAccess, // ro = 只读接入：远端仅能读，写命令/隧道全拒
+			AuthorityPubKey:   cfg.MeshAuthorityPubKey,
+			AuthorityKeyFile:  cfg.MeshAuthorityKeyFile,
+			NewPeerAccess:     cfg.MeshNewPeerAccess,
+			AutoApproveAccess: cfg.MeshAutoApproveAccess,
+			Root:              cfg.Root,
+			Forward:           handler,
+			Proxy:             d, // daemon 的 ProxyStart/Stop（隧道桥）
+			Logf:              stdoutLog,
 		})
 		if err != nil {
 			// 采集优先：mesh 端口被占（同机另一实例/残留进程）不杀守护——
@@ -496,7 +598,7 @@ func cmdRun(args []string) error {
 	webCmd := func(req ctl.Request) (ctl.Response, error) {
 		switch req.Cmd {
 		case "status", "pause", "resume", "proxy", "release", "reopen", "reset", "facts",
-			"mesh-pair", "mesh-approve", "mesh-revoke":
+			"mesh-pair", "mesh-approve", "mesh-revoke", "mesh-admin", "mesh-authority", "mesh-code", "mesh-claim":
 			var resp ctl.Response
 			handler(req, func(r ctl.Response) { resp = r })
 			return resp, nil
@@ -640,17 +742,33 @@ func panelInfo(cfg config.Config, cfgPath, sockPath string) map[string]any {
 		"dtr_hold":           cfg.DTRHold,
 		"proxy_tap_exclude":  cfg.ProxyTapExclude,
 		"mesh": map[string]any{
-			"enabled":      cfg.MeshEnabled,
-			"name":         cfg.MeshName,
-			"port":         cfg.MeshPort,
-			"access":       cfg.MeshAccess,
-			"announce_s":   cfg.MeshAnnounceS,
-			"peers":        cfg.MeshPeers,
-			"auto_approve": cfg.MeshAutoApprove,
-			"key_fp":       keyFP,
+			"enabled":             cfg.MeshEnabled,
+			"name":                cfg.MeshName,
+			"port":                cfg.MeshPort,
+			"access":              cfg.MeshAccess,
+			"announce_s":          cfg.MeshAnnounceS,
+			"peers":               cfg.MeshPeers,
+			"auto_approve":        cfg.MeshAutoApprove,
+			"new_peer_access":     cfg.MeshNewPeerAccess,
+			"auto_approve_access": cfg.MeshAutoApproveAccess,
+			"key_fp":              keyFP,
+			"authority_fp":        authorityFP(cfg),
+			"authority_key":       cfg.MeshAuthorityKeyFile != "",
 		},
 	}
 	return info
+}
+
+// authorityFP: 配置里 pin 的公钥指纹（未配置/非法分别返回空/invalid）。
+func authorityFP(cfg config.Config) string {
+	if cfg.MeshAuthorityPubKey == "" {
+		return ""
+	}
+	pub, err := authority.ParsePublicKey(cfg.MeshAuthorityPubKey)
+	if err != nil {
+		return "invalid"
+	}
+	return authority.Fingerprint(pub)
 }
 
 // stateZH: ctl 状态 → 托盘展示文案。
@@ -902,8 +1020,16 @@ func cmdMesh(args []string) error {
 		return cmdMeshApprove(args[1:], true)
 	case "revoke":
 		return cmdMeshApprove(args[1:], false)
+	case "admin":
+		return cmdMeshAdmin(args[1:])
+	case "authority":
+		return cmdMeshAuthority(args[1:])
+	case "code":
+		return cmdMeshCode(args[1:])
+	case "claim":
+		return cmdMeshClaim(args[1:])
 	}
-	return fmt.Errorf("未知 mesh 子命令: %s（status | keygen | forward | pair | approve | revoke）", args[0])
+	return fmt.Errorf("未知 mesh 子命令: %s（status | keygen | forward | pair | approve | revoke | admin | authority | code | claim）", args[0])
 }
 
 // meshKeygen: 生成 32 字符随机口令（base64url）。只打印不落盘——各机手工
@@ -1435,6 +1561,20 @@ func cmdBoard(args []string, action string) error {
 	return err
 }
 
+// pairEntriesToPeers: 配对表三组 → ctl.PeerStatus（mesh-pair / mesh-admin 共用）。
+func pairEntriesToPeers(approved, pending, revoked []mesh.PairEntry) []ctl.PeerStatus {
+	peers := []ctl.PeerStatus{}
+	conv := func(list []mesh.PairEntry, state string) {
+		for _, st := range list {
+			peers = append(peers, ctl.PeerStatus{ID: st.ID, Name: st.Name, Addr: st.Addr, State: state, Access: st.Access, At: st.At.UnixMilli()})
+		}
+	}
+	conv(pending, "pending")
+	conv(approved, "approved")
+	conv(revoked, "revoked")
+	return peers
+}
+
 // cmdMeshPair: 配对总览——待授权（有节点敲门未批）/已授权/已拒绝。
 func cmdMeshPair(args []string) error {
 	fs := flag.NewFlagSet("mesh pair", flag.ExitOnError)
@@ -1526,6 +1666,227 @@ func cmdMeshApprove(args []string, approve bool) error {
 		return fmt.Errorf("%s", respErr)
 	}
 	return err
+}
+
+// cmdMeshAdmin: 配对/权限矩阵（本机 ↔ 各节点两个方向 + authority 状态）。
+func cmdMeshAdmin(args []string) error {
+	fs := flag.NewFlagSet("mesh admin", flag.ExitOnError)
+	sock := fs.String("sock", "", "控制 socket 路径")
+	jsonOut := fs.Bool("json", false, "JSON 输出")
+	parseFlags(fs, args)
+	resp, err := meshCtl(*sock, ctl.Request{Cmd: "mesh-admin"})
+	if err != nil {
+		return err
+	}
+	if *jsonOut {
+		b, _ := json.MarshalIndent(resp, "", "  ")
+		fmt.Println(string(b))
+		return nil
+	}
+	if a := resp.Authority; a != nil {
+		switch {
+		case !a.Configured:
+			fmt.Println("最高权限节点: 未配置（mesh_authority_pubkey 为空）")
+		case a.IsAuthority:
+			fmt.Printf("最高权限节点: 本机（%s）\n", a.Fingerprint)
+		default:
+			fmt.Printf("最高权限节点: 已 pin %s（本机不是 authority）\n", a.Fingerprint)
+		}
+		if a.Configured {
+			fmt.Printf("策略 epoch: %d", a.Epoch)
+			if a.AppliedAt > 0 {
+				fmt.Printf("  最近应用: %s", time.UnixMilli(a.AppliedAt).Format("2006-01-02 15:04:05"))
+			}
+			fmt.Println()
+		}
+	}
+	var pending, approved, revoked []ctl.PeerStatus
+	for _, pr := range resp.Pairs {
+		switch pr.State {
+		case "pending":
+			pending = append(pending, pr)
+		case "approved":
+			approved = append(approved, pr)
+		case "revoked":
+			revoked = append(revoked, pr)
+		}
+	}
+	if len(pending) == 0 {
+		fmt.Println("（无待授权请求）")
+	} else {
+		fmt.Println("待授权:")
+		for _, pr := range pending {
+			fmt.Printf("  %-16s %-8s @%-24s serialtap mesh approve %s\n", or(pr.Name, "?"), pr.ID, pr.Addr, pr.ID)
+		}
+	}
+	if len(approved) > 0 {
+		fmt.Println("已授权:")
+		for _, pr := range approved {
+			fmt.Printf("  %-16s %-8s @%-24s access=%s\n", or(pr.Name, "?"), pr.ID, pr.Addr, or(pr.Access, "rw"))
+		}
+	}
+	if len(revoked) > 0 {
+		fmt.Println("已拒绝:")
+		for _, pr := range revoked {
+			fmt.Printf("  %-16s %-8s @%s\n", or(pr.Name, "?"), pr.ID, pr.Addr)
+		}
+	}
+	return nil
+}
+
+// meshCtl: 一条 ctl 请求 → 第一个 OK 响应（错误统一展开）。
+func meshCtl(sock string, req ctl.Request) (ctl.Response, error) {
+	var resp ctl.Response
+	var respErr string
+	err := ctlSend(sock, req, func(r ctl.Response) bool {
+		if !r.OK {
+			respErr = r.Error
+			return true
+		}
+		resp = r
+		return true
+	})
+	if respErr != "" {
+		return resp, fmt.Errorf("%s", respErr)
+	}
+	return resp, err
+}
+
+// cmdMeshAuthority: 最高权限节点���维（身份、策略签发/推送/导出）。
+func cmdMeshAuthority(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("用法: mesh authority <init|status|grant|revoke|push|export|apply>")
+	}
+	switch args[0] {
+	case "init":
+		return cmdMeshAuthorityInit(args[1:])
+	case "status":
+		fs := flag.NewFlagSet("mesh authority status", flag.ExitOnError)
+		sock := fs.String("sock", "", "控制 socket 路径")
+		parseFlags(fs, args[1:])
+		resp, err := meshCtl(*sock, ctl.Request{Cmd: "mesh-authority", Action: "status"})
+		if err != nil {
+			return err
+		}
+		a := resp.Authority
+		if a == nil {
+			return fmt.Errorf("无 authority 状态")
+		}
+		fmt.Printf("configured=%v fingerprint=%s is_authority=%v epoch=%d last_actions=%d\n",
+			a.Configured, or(a.Fingerprint, "-"), a.IsAuthority, a.Epoch, a.LastActions)
+		return nil
+	case "grant", "revoke":
+		fs := flag.NewFlagSet("mesh authority "+args[0], flag.ExitOnError)
+		sock := fs.String("sock", "", "控制 socket 路径")
+		access := fs.String("access", "", "approve 的接入级别：ro | rw（空 = 默认 rw）")
+		pos := parseFlags(fs, args[1:])
+		if len(pos) != 2 {
+			return fmt.Errorf("用法: mesh authority %s <approver> <peer> [--access ro|rw]", args[0])
+		}
+		resp, err := meshCtl(*sock, ctl.Request{Cmd: "mesh-authority", Action: args[0], Pattern: pos[0], Target: pos[1], Access: *access})
+		if err != nil {
+			return err
+		}
+		fmt.Println(resp.Line)
+		return nil
+	case "push":
+		fs := flag.NewFlagSet("mesh authority push", flag.ExitOnError)
+		sock := fs.String("sock", "", "控制 socket 路径")
+		parseFlags(fs, args[1:])
+		resp, err := meshCtl(*sock, ctl.Request{Cmd: "mesh-authority", Action: "push"})
+		if err != nil {
+			return err
+		}
+		fmt.Println(resp.Line)
+		return nil
+	case "export":
+		fs := flag.NewFlagSet("mesh authority export", flag.ExitOnError)
+		sock := fs.String("sock", "", "控制 socket 路径")
+		parseFlags(fs, args[1:])
+		resp, err := meshCtl(*sock, ctl.Request{Cmd: "mesh-authority", Action: "export"})
+		if err != nil {
+			return err
+		}
+		b, _ := json.MarshalIndent(resp.Policy, "", "  ")
+		fmt.Println(string(b))
+		return nil
+	case "apply":
+		fs := flag.NewFlagSet("mesh authority apply", flag.ExitOnError)
+		sock := fs.String("sock", "", "控制 socket 路径")
+		file := fs.String("file", "", "策略 JSON 文件")
+		parseFlags(fs, args[1:])
+		if *file == "" {
+			return fmt.Errorf("apply 需要 --file")
+		}
+		data, err := os.ReadFile(*file)
+		if err != nil {
+			return err
+		}
+		var sp authority.SignedPolicy
+		if err := json.Unmarshal(data, &sp); err != nil {
+			return err
+		}
+		resp, err := meshCtl(*sock, ctl.Request{Cmd: "mesh-authority", Action: "apply", Policy: &sp})
+		if err != nil {
+			return err
+		}
+		fmt.Println(resp.Line)
+		return nil
+	}
+	return fmt.Errorf("未知 authority 子命令: %s", args[0])
+}
+
+// cmdMeshAuthorityInit: 生成 authority 密钥对并打印各节点配置片段。
+func cmdMeshAuthorityInit(args []string) error {
+	fs := flag.NewFlagSet("mesh authority init", flag.ExitOnError)
+	keyFile := fs.String("key-file", "", "私钥文件路径（默认 ~/.config/serialtap/mesh-authority.key）")
+	parseFlags(fs, args)
+	if *keyFile == "" {
+		base := filepath.Dir(config.DefaultConfigPath())
+		*keyFile = filepath.Join(base, "mesh-authority.key")
+	}
+	pub, err := authority.GenerateKey(*keyFile)
+	if err != nil {
+		return err
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+	fmt.Printf("authority 密钥已写入 %s（0600）\n\n", *keyFile)
+	fmt.Println("所有节点（含本机）的 config.json 加:")
+	fmt.Printf("  \"mesh_authority_pubkey\": %q,\n", pubB64)
+	fmt.Println("\n仅本机（最高权限节点）再加:")
+	fmt.Printf("  \"mesh_authority_key_file\": %q\n", *keyFile)
+	fmt.Printf("\n公钥指纹: %s\n", authority.Fingerprint(pub))
+	return nil
+}
+
+// cmdMeshCode: 生成一次性配对码。
+func cmdMeshCode(args []string) error {
+	fs := flag.NewFlagSet("mesh code", flag.ExitOnError)
+	sock := fs.String("sock", "", "控制 socket 路径")
+	parseFlags(fs, args)
+	resp, err := meshCtl(*sock, ctl.Request{Cmd: "mesh-code"})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("配对码: %s（%s 前有效，单次）\n", resp.PairCode, time.Until(time.UnixMilli(resp.CodeExp)).Truncate(time.Second))
+	fmt.Println("在另一台节点执行: serialtap mesh claim " + resp.PairCode)
+	return nil
+}
+
+// cmdMeshClaim: 输入另一台节点的配对码，完成双向批准。
+func cmdMeshClaim(args []string) error {
+	fs := flag.NewFlagSet("mesh claim", flag.ExitOnError)
+	sock := fs.String("sock", "", "控制 socket 路径")
+	pos := parseFlags(fs, args)
+	if len(pos) != 1 {
+		return fmt.Errorf("用法: mesh claim <配对码>")
+	}
+	resp, err := meshCtl(*sock, ctl.Request{Cmd: "mesh-claim", Pattern: pos[0]})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("已与 %s 双向配对\n", resp.Line)
+	return nil
 }
 
 // cmdAt: 经 proxy 透传通道向设备控制台注入 AT 命令并回显响应。

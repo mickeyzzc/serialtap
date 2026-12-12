@@ -120,8 +120,18 @@ serialtap mesh status [--json] [--sock S]      # 聚合：全部 peer + 各自�
 serialtap mesh keygen                          # 打印一个新口令，配进 mesh_key
 serialtap mesh forward <peer> <RE> [--sock S]  # 本地 TCP 端点 → peer 的板子
 serialtap mesh pair [--sock S]                 # 配对总览：待授权/已授权/已拒绝
-serialtap mesh approve <id|名字> [--sock S]     # 批准待授权配对
+serialtap mesh approve <id|名字> [--access ro|rw] [--sock S]     # 批准待授权配对
 serialtap mesh revoke  <id|名字> [--sock S]     # 撤销已批 peer（立即断其连接）
+serialtap mesh admin [--json] [--sock S]        # 配对/权限矩阵 + authority 状态
+serialtap mesh code [--sock S]                  # 生成一次性配对码（5 分钟/单次）
+serialtap mesh claim <配对码> [--sock S]        # 输入另一台的码：双向批准
+serialtap mesh authority init [--key-file F]    # 生成 authority 密钥并打印配置片段
+serialtap mesh authority status [--sock S]      # pin 指纹 / 是否 authority / epoch
+serialtap mesh authority grant  <approver> <peer> [--access ro|rw] [--sock S]
+serialtap mesh authority revoke <approver> <peer> [--sock S]
+serialtap mesh authority push [--sock S]        # 重新广播当前策略
+serialtap mesh authority export [--sock S]      # 打印当前签名策略（JSON）
+serialtap mesh authority apply --file F [--sock S]
 ```
 
 `status` 每 peer 一行（名字、id、地址、online/offline、延迟），板子缩进
@@ -134,6 +144,10 @@ beacon。`forward` 是 `at --peer` 的通用形态：开一个本地监听桥进
 `pair` 列出敲门（附可复制的 `approve` 命令），`approve` 放行（一个敲门
 周期 ≤30s 内生效），`revoke` 立即掐断已批 peer。`<id|名字>` 支持节点 id
 前缀或名字。面板 mesh 区对敲门显示 ✓/✗ 按钮。
+
+`admin` 打印最高权限节点状态与完整配对表（含每个 peer 的接入级别）。`code`/`claim` 是双向一次配对：一台生成 8 位码（5 分钟、单次、最多试 5 次），另一台输入即同时批准双方；码只证明操作者掌握两台机器，信道仍由 `mesh_key` 加密。
+
+`authority` 是最高权限节点的策略面：私钥只在 authority 节点，其余节点用 `mesh_authority_pubkey` 单值 pin。`grant/revoke <approver> <peer>` 修改**任意节点之间**的授权（approver 的授权表对 peer 生效），策略带单调 `epoch` 并广播给所有在线 peer；`push` 重播、`export/apply` 可把策略带到离线节点。推送失败只列在输出里，节点重连时会补收。authority 不能绕过 `mesh_access`。
 
 ## `status` —— 守护状态
 

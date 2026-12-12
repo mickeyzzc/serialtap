@@ -24,6 +24,7 @@ internal/cli/              子命令分发、flag 解析、命令编排
    │     ├── internal/flash/       esptool 命令构建/执行、flasher_args.json 解析
    │     └── internal/pause/       PAUSED 文件 + 模式状态
    ├── internal/ctl/           控制 socket 服务端/客户端（JSON 行；Windows 走 AF_UNIX）
+    ├── internal/authority/     最高权限节点身份与签名策略（Ed25519 公钥 pin、单调 epoch、规范 JSON）
    ├── internal/web/           观测与操作面板（SSE 实时尾随、刷机上传、命令转发）
    │     └── internal/mesh/    选配 LAN mesh：UDP beacon 发现 + PSK 加密信道；远端 peer 是同一 handler 的第三个前端（上传/尾随桥接/代理隧道）
    ├── internal/tray/          托盘/菜单栏（darwin+cgo 内嵌于 run；Windows systray 进程；其余平台桩）
@@ -211,6 +212,7 @@ handler 闭包的第三个前端，因此每条命令（含流式的 flash-log �
   重启不丢；撤销立即掐断该 peer 的活动连接、即时生效。
   `mesh_auto_approve: true` 收回"持钥即信任"模型。`mesh status` 的
   auth/peer_authed 字段展示双向授权态（互相批准显示"双向✓"）。
+- **最高权限节点（authority）**：全网 pin 一个 Ed25519 公钥（`mesh_authority_pubkey`，单值字段），私钥只在 authority 节点（`mesh_authority_key_file`）。authority 签名的策略（单调 epoch）可批准/撤销**任意节点之间**的配对；策略帧在配对闸门之前处理，因此能引导尚未配对的节点，但授权来源是签名而非发送者身份。节点只执行 approver 为自己的动作，旧 epoch 拒绝并持久化已见最大值。authority 不改变 `mesh_access` 的 ro/rw 判定。一次性配对码（`mesh code`/`mesh claim`）用 8 位短码完成双向批准：短时、单次、限次，信道仍由 PSK 加密。
 - **默认关闭**：`mesh_enabled=false` 时不开任何端口，回环-only 姿态不变。
   CLI 永不持有密钥——`--peer` 只是请求上的一个字段，转发由本地守护完成。
 
@@ -310,6 +312,7 @@ Windows 侧的工程结论（实测沉淀）：AF_UNIX 上 `conn.Close()` 不中
    （含上传）。敏感产物（NVS dump/刷机镜像/下载 token）全生命周期回收：
    用后即删 + TTL + 启动清扫。`0.0.0.0` 面板与 `mesh_auto_approve` 都是
    明知权衡，文档与启动告警同步提示。
+   authority 私钥是全网最高信任凭据：持有者可修改任意配对，必须按最高敏感级别保护；每个节点只 pin 一个 authority，pin 不同的节点属于不同信任域。
 
 **日志纪律**：mesh 帧体（可能含 NVS 凭据）、密钥、密钥指纹之外的口令
 信息永不落日志；设备日志属本地数据（不入仓），仓库侧文档截图一律脱敏。
