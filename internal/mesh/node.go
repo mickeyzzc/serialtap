@@ -607,14 +607,6 @@ func (n *Node) accessFor(peerID string) string {
 	return "rw"
 }
 
-// accessLabel: 对外可见的接入模式标签。
-func (n *Node) accessLabel() string {
-	if n.readOnly() {
-		return "ro"
-	}
-	return "rw"
-}
-
 // accessReadable: ro 模式下仍放行的读命令（日志尾随走独立帧不在此列）。
 // fleet 只有 get 是读；set/clear 与其它写命令一样在 ro 节点被拒。
 func accessReadable(req ctl.Request) bool {

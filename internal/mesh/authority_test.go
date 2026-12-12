@@ -3,6 +3,7 @@ package mesh
 import (
 	"encoding/base64"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -241,4 +242,122 @@ func TestAutoApproveAccessNarrowing(t *testing.T) {
 	if e, _ := st.Entry("cd34"); e.Access != "" {
 		t.Fatalf("未指定 auto access 时应为空: %+v", e)
 	}
+}
+
+func TestPairCodeExpiryAndAttempts(t *testing.T) {
+	n := authNode(t, "bench-code", t.TempDir(), "", "", nil)
+	code, _, err := n.GeneratePairCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.claimMu.Lock()
+	n.claim.expires = time.Now().Add(-time.Second)
+	n.claimMu.Unlock()
+	if err := n.consumePairCode(code); err == nil {
+		t.Fatal("过期配对码必须失败")
+	}
+	code, _, _ = n.GeneratePairCode()
+	for i := 0; i < pairCodeAttempts; i++ {
+		_ = n.consumePairCode("BADCODE1")
+	}
+	if err := n.consumePairCode(code); err == nil {
+		t.Fatal("超过尝试次数后必须作废")
+	}
+}
+
+func TestClaimPairCodeErrors(t *testing.T) {
+	n := authNode(t, "bench-claim", t.TempDir(), "", "", nil)
+	if _, err := n.ClaimPairCode("SHORT"); err == nil {
+		t.Fatal("长度不对的配对码必须失败")
+	}
+	if _, err := n.ClaimPairCode("ABCD2345"); err == nil {
+		t.Fatal("没有已知节点时必须失败")
+	}
+}
+
+func TestAuthorityInfoAndPolicyLifecycle(t *testing.T) {
+	keyPath := filepath.Join(t.TempDir(), "authority.key")
+	pub, err := authority.GenerateKey(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+	a := authNode(t, "bench-auth", t.TempDir(), pubB64, keyPath, nil)
+	if st := a.AuthorityInfo(); !st.Configured || !st.IsAuthority || st.Fingerprint == "" {
+		t.Fatalf("authority 状态错误: %+v", st)
+	}
+	sp, err := a.SignAuthorityPolicy([]authority.Action{{Op: "approve", Approver: a.Self().ID, Peer: "abcdef01"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur := a.CurrentAuthorityPolicy(); cur == nil || cur.Policy.Epoch != sp.Policy.Epoch {
+		t.Fatalf("authority 应保存当前策略: %+v", cur)
+	}
+	// 无 peer 时推送是空操作。
+	if fails := a.PushAuthorityPolicy(sp); len(fails) != 0 {
+		t.Fatalf("无 peer 不应有失败: %v", fails)
+	}
+	// 不可达地址：推送报错而不是静默成功。
+	if err := a.pushPolicyOnce("127.0.0.1:1", sp); err == nil {
+		t.Fatal("不可达地址应返回错误")
+	}
+	// 非 authority 节点不保存策略。
+	b := authNode(t, "bench-plain", t.TempDir(), pubB64, "", nil)
+	if err := b.ApplyAuthorityPolicy(sp); err != nil {
+		t.Fatal(err)
+	}
+	if b.CurrentAuthorityPolicy() != nil {
+		t.Fatal("非 authority 节点不应保存可广播策略")
+	}
+}
+
+func TestAuthorityStateCorruptAndPinReset(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, authorityStateFileName), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAuthorityState(root); err == nil {
+		t.Fatal("损坏的状态文件必须报错")
+	}
+	// 换 pin：旧 epoch 必须作废，不能挡住新 authority。
+	root2 := t.TempDir()
+	if err := SaveAuthorityState(root2, AuthorityState{Fingerprint: "deadbeefdeadbeef", Epoch: 9}); err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(t.TempDir(), "authority.key")
+	pub, _ := authority.GenerateKey(keyPath)
+	n := authNode(t, "bench-reset", root2, base64.StdEncoding.EncodeToString(pub), keyPath, nil)
+	if st := n.AuthorityInfo(); st.Epoch != 0 {
+		t.Fatalf("换 pin 后 epoch 应清零: %+v", st)
+	}
+}
+
+func TestPushAuthorityPolicyToPeer(t *testing.T) {
+	keyPath := filepath.Join(t.TempDir(), "authority.key")
+	pub, err := authority.GenerateKey(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+	a := authNode(t, "bench-push-a", t.TempDir(), pubB64, keyPath, nil)
+	b := authNode(t, "bench-push-b", t.TempDir(), pubB64, "",
+		[]string{fmt.Sprintf("127.0.0.1:%d", a.Self().Port)})
+	sp, err := a.SignAuthorityPolicy([]authority.Action{
+		{Op: "approve", Approver: b.Self().ID, Peer: a.Self().ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WaitFor(t, 5*time.Second, func() bool {
+		for _, p := range a.Peers() {
+			if p.ID == b.Self().ID {
+				return true
+			}
+		}
+		return false
+	}, "A 应发现 B")
+	if fails := a.PushAuthorityPolicy(sp); len(fails) != 0 {
+		t.Fatalf("推送不应失败: %v", fails)
+	}
+	testutil.WaitFor(t, 3*time.Second, func() bool { return b.pairs.Approved(a.Self().ID) }, "B 应应用策略")
 }
