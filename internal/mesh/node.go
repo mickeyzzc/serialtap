@@ -2,6 +2,7 @@ package mesh
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mickeyzzc/serialtap/internal/authority"
 	"github.com/mickeyzzc/serialtap/internal/ctl"
 )
 
@@ -36,6 +38,13 @@ type Options struct {
 	Logf        func(string, ...any)
 	AutoApprove bool   // 配对自动批准（PSK-only 旧行为；默认 false=需显式 mesh approve）
 	AccessMode  string // 本节点接入权限："ro" = 只读（远端仅读），其余 = 可写（默认）
+
+	// authority：最高权限节点。PubKey 是全网唯一的 Ed25519 公钥 pin；
+	// KeyFile 只在 authority 节点配置（私钥），其余节点留空。
+	AuthorityPubKey   string
+	AuthorityKeyFile  string
+	NewPeerAccess     string // 新批准 peer 的默认接入级别："ro"（配置默认）/ 其余 = rw
+	AutoApproveAccess string // auto_approve 授予的接入级别：ro/rw；空 = 跟随 NewPeerAccess
 
 	// 测试缝
 	BeaconTargets   func(port int) []string // nil = 定向广播（生产）
@@ -69,7 +78,14 @@ type Node struct {
 	tunnels map[string]*tunnel           // pattern → 隧道
 	callSeq uint64
 
-	pairs *PairStore // 配对授权表（被链侧闸门）
+	pairs        *PairStore         // 配对授权表（被链侧闸门）
+	authorityPub ed25519.PublicKey  // pin 的最高权限节点公钥（nil = 未启用）
+	authorityKey ed25519.PrivateKey // 仅 authority 节点持有
+	authorityMu  sync.Mutex
+	authority    AuthorityState // 已应用 epoch/策略/审计（持久化）
+	policyMu     sync.Mutex     // 签名+应用串行（防并发 grant 抢同一 epoch）
+	claimMu      sync.Mutex     // 一次性配对码（只存哈希）
+	claim        pairCode
 
 	pairConnMu sync.Mutex
 	pairConns  map[string]map[net.Conn]struct{} // peer id → 活动连接（撤销授权立即断链）
@@ -124,6 +140,35 @@ func NewNode(opt Options) (*Node, error) {
 	n.pairs, err = LoadPairStore(opt.Root)
 	if err != nil {
 		return nil, err
+	}
+	if opt.AuthorityPubKey != "" {
+		pub, aerr := authority.ParsePublicKey(opt.AuthorityPubKey)
+		if aerr != nil {
+			return nil, fmt.Errorf("mesh_authority_pubkey 非法: %w", aerr)
+		}
+		n.authorityPub = pub
+	}
+	if opt.AuthorityKeyFile != "" {
+		if n.authorityPub == nil {
+			return nil, fmt.Errorf("配置了 authority 私钥（%s）但缺少 mesh_authority_pubkey", opt.AuthorityKeyFile)
+		}
+		priv, aerr := authority.LoadKey(opt.AuthorityKeyFile)
+		if aerr != nil {
+			return nil, fmt.Errorf("authority 私钥加载失败: %w", aerr)
+		}
+		pub, _ := priv.Public().(ed25519.PublicKey)
+		if !pub.Equal(n.authorityPub) {
+			return nil, fmt.Errorf("authority 私钥（%s）与 mesh_authority_pubkey 不匹配", opt.AuthorityKeyFile)
+		}
+		n.authorityKey = priv
+	}
+	n.authority, err = LoadAuthorityState(opt.Root)
+	if err != nil {
+		return nil, err
+	}
+	if n.authority.Fingerprint != n.authorityFingerprint() {
+		// pin 换过（轮换/首次启用）：旧 epoch 与旧策略作废，不能挡新 authority。
+		n.authority = AuthorityState{}
 	}
 	n.self = Ident{ID: id, Name: name, Port: opt.Port}
 
@@ -351,7 +396,7 @@ func (n *Node) serveConn(conn net.Conn) {
 	n.registerIncoming(ch, peer)
 	// 任何持钥来话本身就是一次敲门：未知 peer 记 pending（或按
 	// auto_approve 直接批准），授权状态随 Knock 落定，下方闸门复查。
-	n.pairs.Knock(peer.ID, peer.Name, ch.PeerAddr(), n.opt.AutoApprove)
+	n.pairs.Knock(peer.ID, peer.Name, ch.PeerAddr(), n.opt.AutoApprove, n.autoApproveAccess())
 	n.trackPairConn(peer.ID, conn)
 	defer n.untrackPairConn(peer.ID, conn)
 	n.logf("[mesh] peer %s(%s) 接入 %s", peer.Name, peer.ID, ch.PeerAddr())
@@ -371,6 +416,14 @@ func (n *Node) serveConn(conn net.Conn) {
 			}
 		case ftPair:
 			if err := n.handlePair(ch, peer, payload); err != nil {
+				return
+			}
+		case ftPolicy:
+			if err := n.handleAuthorityPolicy(ch, peer, payload); err != nil {
+				return
+			}
+		case ftClaim:
+			if err := n.handleClaim(ch, peer, payload); err != nil {
 				return
 			}
 		case ftReq:
@@ -514,7 +567,7 @@ func (n *Node) handleReq(ch *Channel, payload []byte) error {
 			file = &fileRef{Token: token, Name: filepath.Base(p), Size: fi.Size()}
 		}
 	}
-	if n.readOnly() && !accessReadable(req) {
+	if n.accessFor(ch.PeerID()) == "ro" && !accessReadable(req) {
 		// 只读接入：远端写命令在此咽喉统一拒绝（业务 handler 根本不被触达）
 		resp := ctl.Response{OK: false, Error: "节点以只读模式接入（mesh_access=ro），写命令被拒: " + req.Cmd}
 		_ = ch.Send(ftResp, mustJSON(respFrame{ID: rf.ID, Resp: &resp}))
@@ -523,7 +576,7 @@ func (n *Node) handleReq(ch *Channel, payload []byte) error {
 	}
 	n.opt.Forward(req, func(r ctl.Response) {
 		if req.Cmd == "status" {
-			r.Access = n.accessLabel() // 接入模式随 status 传播（对端 PeerStatus/面板徽标）
+			r.Access = n.accessFor(ch.PeerID()) // 接入模式随 status 传播（对端 PeerStatus/面板徽标）
 		}
 		_ = ch.Send(ftResp, mustJSON(respFrame{ID: rf.ID, Resp: &r}))
 	})
@@ -532,7 +585,27 @@ func (n *Node) handleReq(ch *Channel, payload []byte) error {
 }
 
 // readOnly: 本节点是否以只读模式接入。
+// AccessLabel: 本节点对外的默认接入级别（per-peer 细分见 accessFor）。
+func (n *Node) AccessLabel() string {
+	if n.readOnly() {
+		return "ro"
+	}
+	return "rw"
+}
+
 func (n *Node) readOnly() bool { return strings.EqualFold(n.opt.AccessMode, "ro") }
+
+// accessFor: 某个 peer 的实际接入级别。节点级 mesh_access=ro 是硬上限；
+// 配对条目可把单个 peer 再收紧到 ro（授权时选择只读）。
+func (n *Node) accessFor(peerID string) string {
+	if n.readOnly() {
+		return "ro"
+	}
+	if e, ok := n.pairs.Entry(peerID); ok && strings.EqualFold(e.Access, "ro") {
+		return "ro"
+	}
+	return "rw"
+}
 
 // accessLabel: 对外可见的接入模式标签。
 func (n *Node) accessLabel() string {
@@ -673,6 +746,7 @@ func (n *Node) AggregateStatus(timeout time.Duration) []ctl.PeerStatus {
 				}
 				if authed, known := n.peerAuthedFresh(p.ID); known {
 					ps.PeerAuthed = authed
+					ps.PeerAuthedKnown = true
 				}
 			}
 			type res struct {
@@ -716,6 +790,7 @@ func (n *Node) AggregateStatus(timeout time.Duration) []ctl.PeerStatus {
 					}
 					if authed, known := n.peerAuthedFresh(p.ID); known {
 						tp.PeerAuthed = authed
+						tp.PeerAuthedKnown = true
 					}
 				}
 				out[i] = tp

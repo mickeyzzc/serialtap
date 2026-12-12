@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mickeyzzc/serialtap/internal/authority"
 	"github.com/mickeyzzc/serialtap/internal/board"
 	"github.com/mickeyzzc/serialtap/internal/config"
 	"github.com/mickeyzzc/serialtap/internal/flash"
@@ -30,18 +31,21 @@ func sunPathLimit() int {
 
 // Request: 客户端请求（一行 JSON）。
 type Request struct {
-	Cmd       string              `json:"cmd"`                  // status | pause | resume | release | flash | proxy | reopen | reset | mesh
-	Pattern   string              `json:"pattern,omitempty"`    // 设备匹配正则（tty/name/key/by-id 任一）
-	Peer      string              `json:"peer,omitempty"`       // mesh 远端节点（名字/ID/唯一前缀/host:port）——非空 = 本地守护经 mesh 转发到该节点执行
-	ForMs     int64               `json:"for_ms,omitempty"`     // release: 限时自动回采
-	UntilIdle bool                `json:"until_idle,omitempty"` // release: 端口空闲后自动回采
-	Spec      flash.Spec          `json:"spec,omitempty"`       // flash: 刷写参数
-	Action    string              `json:"action,omitempty"`     // proxy: start | stop；fleet: get | set | clear
-	Listen    string              `json:"listen,omitempty"`     // proxy start: 监听地址（空 = 127.0.0.1:0；非空 = 网络串口桥）
-	Token     string              `json:"token,omitempty"`      // proxy start: 接入令牌（客户端连上后须先发一行令牌；空 = 免鉴权）
-	All       bool                `json:"all,omitempty"`        // flash/reopen/reset/board: 模式匹配多台仍逐台执行（默认拒绝，防误伤在测设备）
-	Board     *board.Spec         `json:"board,omitempty"`      // board: 读侧操作（info/partitions/nvs/dump）
-	Fleet     *config.FleetConfig `json:"fleet,omitempty"`      // fleet set: 下发的热配置文档
+	Cmd       string                  `json:"cmd"`                  // status | pause | resume | release | flash | proxy | reopen | reset | mesh
+	Pattern   string                  `json:"pattern,omitempty"`    // 设备匹配正则（tty/name/key/by-id 任一）
+	Peer      string                  `json:"peer,omitempty"`       // mesh 远端节点（名字/ID/唯一前缀/host:port）——非空 = 本地守护经 mesh 转发到该节点执行
+	Target    string                  `json:"target,omitempty"`     // mesh-authority grant/revoke: 被授权方节点（不能用 Peer——Peer 会触发 mesh 转发）
+	ForMs     int64                   `json:"for_ms,omitempty"`     // release: 限时自动回采
+	UntilIdle bool                    `json:"until_idle,omitempty"` // release: 端口空闲后自动回采
+	Spec      flash.Spec              `json:"spec,omitempty"`       // flash: 刷写参数
+	Action    string                  `json:"action,omitempty"`     // proxy: start | stop；fleet: get | set | clear
+	Listen    string                  `json:"listen,omitempty"`     // proxy start: 监听地址（空 = 127.0.0.1:0；非空 = 网络串口桥）
+	Token     string                  `json:"token,omitempty"`      // proxy start: 接入令牌（客户端连上后须先发一行令牌；空 = 免鉴权）
+	All       bool                    `json:"all,omitempty"`        // flash/reopen/reset/board: 模式匹配多台仍逐台执行（默认拒绝，防误伤在测设备）
+	Board     *board.Spec             `json:"board,omitempty"`      // board: 读侧操作（info/partitions/nvs/dump）
+	Fleet     *config.FleetConfig     `json:"fleet,omitempty"`      // fleet set: 下发的热配置文档
+	Access    string                  `json:"access,omitempty"`     // mesh-approve: 该 peer 的接入级别 ro/rw（空 = 默认 rw）
+	Policy    *authority.SignedPolicy `json:"policy,omitempty"`     // mesh-authority apply: 待应用策略
 }
 
 // DevState: status 返回的设备状态。
@@ -59,38 +63,45 @@ type DevState struct {
 
 // PeerStatus: mesh 节点状态（cmd:"mesh" 聚合查询返回）。
 type PeerStatus struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Addr       string     `json:"addr"`
-	State      string     `json:"state"` // online | offline
-	Static     bool       `json:"static,omitempty"`
-	LatencyMs  int64      `json:"latency_ms,omitempty"`
-	Devices    []DevState `json:"devices,omitempty"`
-	Err        string     `json:"err,omitempty"`
-	Auth       string     `json:"auth,omitempty"`        // 本机视角的入站授权
-	Access     string     `json:"access,omitempty"`      // 对端接入模式（ro=只读 / rw=可写）: approved（其余见 mesh pair）
-	PeerAuthed bool       `json:"peer_authed,omitempty"` // 对端是否已授权本节点（链接 ack 得知）
-	At         int64      `json:"at,omitempty"`          // mesh-pair: 敲门/批准时间（UnixMilli）
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	Addr            string     `json:"addr"`
+	State           string     `json:"state"` // online | offline
+	Static          bool       `json:"static,omitempty"`
+	LatencyMs       int64      `json:"latency_ms,omitempty"`
+	Devices         []DevState `json:"devices,omitempty"`
+	Err             string     `json:"err,omitempty"`
+	Auth            string     `json:"auth,omitempty"`              // 本机视角的入站授权
+	Access          string     `json:"access,omitempty"`            // 对端接入模式（ro=只读 / rw=可写）: approved（其余见 mesh pair）
+	PeerAuthed      bool       `json:"peer_authed,omitempty"`       // 对端是否已授权本节点（链接 ack 得知）
+	PeerAuthedKnown bool       `json:"peer_authed_known,omitempty"` // 对端授权状态是否已知（false 与"未知"区分）
+	At              int64      `json:"at,omitempty"`                // mesh-pair: 敲门/批准时间（UnixMilli）
 }
 
 // Response: 服务端响应（一行 JSON；flash 会流式多行）。
 type Response struct {
-	OK        bool                  `json:"ok"`
-	Error     string                `json:"error,omitempty"`
-	Event     string                `json:"event,omitempty"` // flash-log | flash-done | board-log | board-done
-	Line      string                `json:"line,omitempty"`
-	Code      int                   `json:"code,omitempty"`
-	Devices   []DevState            `json:"devices,omitempty"`
-	Peers     []PeerStatus          `json:"peers,omitempty"` // mesh: 聚合的远端节点状态
-	Endpoint  string                `json:"endpoint,omitempty"`
-	Device    string                `json:"device,omitempty"`
-	DeviceKey string                `json:"device_key,omitempty"`
-	Facts     map[string]facts.Fact `json:"facts,omitempty"`  // facts: 全量身份事实（含证据行）
-	Access    string                `json:"access,omitempty"` // status 响应携带的本节点接入模式（ro/rw）——mesh 聚合透传
-	Fleet     *config.FleetConfig   `json:"fleet,omitempty"`  // fleet: 当前热配置
-	FleetRev  string                `json:"fleet_rev,omitempty"`
-	FleetBy   string                `json:"fleet_by,omitempty"`
-	FleetAt   int64                 `json:"fleet_at,omitempty"` // UnixMilli
+	OK        bool                    `json:"ok"`
+	Error     string                  `json:"error,omitempty"`
+	Event     string                  `json:"event,omitempty"` // flash-log | flash-done | board-log | board-done
+	Line      string                  `json:"line,omitempty"`
+	Code      int                     `json:"code,omitempty"`
+	Devices   []DevState              `json:"devices,omitempty"`
+	Peers     []PeerStatus            `json:"peers,omitempty"` // mesh: 聚合的远端节点状态
+	Endpoint  string                  `json:"endpoint,omitempty"`
+	Device    string                  `json:"device,omitempty"`
+	DeviceKey string                  `json:"device_key,omitempty"`
+	Facts     map[string]facts.Fact   `json:"facts,omitempty"`  // facts: 全量身份事实（含证据行）
+	Access    string                  `json:"access,omitempty"` // status 响应携带的本节点接入模式（ro/rw）——mesh 聚合透传
+	Fleet     *config.FleetConfig     `json:"fleet,omitempty"`  // fleet: 当前热配置
+	FleetRev  string                  `json:"fleet_rev,omitempty"`
+	FleetBy   string                  `json:"fleet_by,omitempty"`
+	FleetAt   int64                   `json:"fleet_at,omitempty"`  // UnixMilli
+	Pairs     []PeerStatus            `json:"pairs,omitempty"`     // mesh-admin: 本机配对表（approved/pending/revoked）
+	Authority *authority.Status       `json:"authority,omitempty"` // authority 状态
+	Self      *PeerStatus             `json:"self,omitempty"`      // mesh-admin: 本节点身份/接入级别
+	PairCode  string                  `json:"pair_code,omitempty"` // mesh-code: 一次性配对码
+	CodeExp   int64                   `json:"code_exp,omitempty"`  // 配对码过期时间（UnixMilli）
+	Policy    *authority.SignedPolicy `json:"policy,omitempty"`    // mesh-authority export: 当前签名策略
 }
 
 // Handler: 请求处理。respond 可多次调用（flash 流式输出），最后一次带总结性状态。

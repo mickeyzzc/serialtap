@@ -141,6 +141,8 @@ serialtap mesh approve <node-id>           # approve a knock (or ✓ in the pane
 serialtap status --peer bench-a            # peer's devices
 serialtap flash --peer bench-a <image>     # remote flash (encrypted upload)
 serialtap at --peer bench-a <RE>           # remote serial console
+serialtap mesh code                        # one machine generates a one-time code
+serialtap mesh claim <CODE>                # the other enters it: both approved
 ```
 
 The Overview shows the whole mesh topology; pending pairing requests also surface
@@ -148,6 +150,8 @@ in the problem center with approve/reject buttons. A node can declare
 `"mesh_access": "ro"` — remote peers can only read; write commands, tunnels and
 uploads are all rejected. Trust boundaries and pairing semantics:
 [Architecture § Security model](architecture.md#security-model-overview).
+
+To manage approvals centrally, designate **exactly one** authority node: `serialtap mesh authority init` generates the key, and every other node pins only the public key. The panel's mesh view can then change approvals between any two nodes (approve/revoke, read-only/read-write) and offers one-time pairing codes.
 
 ## 6. Quick troubleshooting
 

@@ -159,10 +159,10 @@ Linux has no tray (systray needs libappindicator) — use the web panel instead.
 **http://127.0.0.1:8801/**, `--web off` to disable) — everything the daemon
 sees, plus every operation:
 
-- **Four-view navigation**: **Overview** opens first (what needs attention),
+- **Five-view navigation**: **Overview** opens first (what needs attention),
   then **Devices** (management & debugging), **Logs** (the multi-device
-  workbench) and **Waveforms**; `#overview`/`#devices`/`#logs`/`#wave`
-  deep-link
+  workbench), **Waveforms** and **mesh** (pairing & permissions);
+  `#overview`/`#devices`/`#logs`/`#wave`/`#mesh` deep-link
 - **Problem center (Overview)**: one actionable list across the fleet —
   daemon unreachable, devices silent >5 min, ≥3 reconnects, paused or released
   ports, boards that never sent a byte, mesh nodes offline, pending pairing
@@ -268,6 +268,25 @@ lets it in (the panel's mesh section shows ✓/✗ buttons). Approvals persist
 at `<root>/.mesh-peers.json`; `mesh revoke` cuts an approved peer off
 immediately (active connections are dropped). Set `"mesh_auto_approve": true`
 to return to key-only trust (everything with the key is let in, no prompts).
+
+**Authority node & web pairing center.** The mesh can designate **exactly one** authority node: it holds an Ed25519 private key, every other node pins only the public key (`"mesh_authority_pubkey"` is a single-valued field, so one node can never trust two authorities; the authority itself also sets `"mesh_authority_key_file"`). The authority signs policies with a monotonic `epoch` that can approve or revoke pairings **between any two nodes** (for example, make rpi400 approve notebook-asus). Each node verifies the signature, applies only the actions that concern itself, and rejects older epochs. Policy frames are handled before the pairing gate, so the authority can repair nodes that are not paired yet; it does **not** bypass `mesh_access` (an ro node stays read-only).
+
+```bash
+serialtap mesh authority init            # generate the key, print config snippets
+serialtap mesh authority status          # local pin / is this the authority / epoch
+serialtap mesh authority grant rpi400 notebook-asus --access ro
+serialtap mesh authority revoke rpi400 notebook-asus
+serialtap mesh authority push            # re-broadcast (offline nodes catch up on reconnect)
+```
+
+The web panel gains a **mesh** view: a node matrix (both approval directions, access level, latency), the pending queue (choose read-only or read-write when approving), the authority policy console (only on the authority node), and a **one-time pairing code**:
+
+```bash
+serialtap mesh code                      # one machine generates an 8-char code (5 min, single use, 5 attempts)
+serialtap mesh claim ABCD2345            # another machine enters it: both directions in one step
+```
+
+The code only proves the operator controls both machines; the channel is still encrypted by `mesh_key`. `mesh approve <id> --access ro` narrows a single peer to read-only (the node-level `mesh_access` remains the ceiling). Newly approved peers are read-only by default (`mesh_new_peer_access: ro`); with `mesh_auto_approve`, `mesh_auto_approve_access` narrows what auto-approval grants.
 
 Security model, briefly (details in `docs/en/architecture.md`):
 

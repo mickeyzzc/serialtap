@@ -403,3 +403,18 @@ white-space:pre-wrap;word-break:break-all;background:var(--sunken);border-radius
 .obstep .oblive.ok{color:var(--green);border-color:rgba(70,196,106,.5)}
 .obstep .oblive.bad{color:var(--red);border-color:rgba(247,107,98,.5)}
 .obstep code{font:var(--fs-xs) var(--mono);background:var(--card);border:1px solid var(--border);border-radius:4px;padding:1px 5px}
+
+/* ══════════ mesh 配对与权限中心 ══════════ */
+.meshAuthRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--border)}
+.meshPendingBar{border-bottom:1px solid var(--border);background:rgba(255,190,60,.04)}
+.meshTblWrap{overflow-x:auto}
+.meshTbl{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(120px,1fr) 90px minmax(150px,1fr) minmax(150px,1fr) minmax(180px,1.2fr);gap:8px;align-items:center;padding:8px 14px;border-top:1px solid rgba(35,46,59,.45);font-size:12.5px;min-width:900px}
+.meshTbl.hdrow{border-top:none;background:var(--card2);color:var(--dim);font-weight:600}
+.meshTbl .mnode b{color:var(--teal)}
+.meshTbl .macts{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.meshTbl select,.meshPolicyForm select,.meshPolicyForm input{background:var(--raised);color:var(--fg);border:1px solid var(--border2);border-radius:6px;padding:3px 6px;font-size:12px}
+.meshPolicyForm{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;padding:12px 14px}
+.meshPolicyForm label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--dim)}
+.meshCodeRow{display:flex;gap:8px;align-items:center;padding:10px 14px}
+.meshCodeRow input{flex:1;min-width:0}
+#mcShow{color:var(--teal);font-weight:700;letter-spacing:2px}

@@ -146,6 +146,15 @@ func (l *linkLoop) linkOnce(addr string) bool {
 		return false
 	}
 	n.setLinkState(ident.ID, ack.Approved)
+	// authority 策略随链接顺带补发（未配对也收：签名是授权，配对不是）。
+	// 对端若是旧版本会忽略该帧，读超时后继续正常链接。
+	if sp := n.CurrentAuthorityPolicy(); sp != nil {
+		if err := ch.Send(ftPolicy, mustJSON(*sp)); err == nil {
+			_ = ch.conn.SetReadDeadline(time.Now().Add(authorityPushTimeout))
+			_, _, _ = ch.Recv()
+			_ = ch.conn.SetReadDeadline(time.Time{})
+		}
+	}
 	if !ack.Approved {
 		n.logf("[mesh] → %s(%s)：已敲门待对端授权（对端 approve 后自动转正）", ident.Name, ident.ID)
 		return true // 敲门成功：不算拨号失败，按未授权间隔重试
@@ -163,6 +172,9 @@ func (l *linkLoop) linkOnce(addr string) bool {
 			if _, _, err := ch.Recv(); err != nil {
 				return // pong 之外的任何帧也吞掉：链接信道只承载活性
 			}
+			// 活跃链接 = 对端仍授权本节点：刷新新鲜度，避免 60s 后
+			// mesh status 把已互批的 peer 误显示为"未确认"。
+			n.setLinkState(ident.ID, true)
 		}
 	}()
 	for {
@@ -223,9 +235,93 @@ func (n *Node) PairInfo() (approved, pending, revoked []PairEntry) {
 	return n.pairs.Overview()
 }
 
+// ResolveNodeID: 选择器（完整/前缀 ID、名字）→ 节点 ID。
+// 查找顺序：本机 → 配对表（approved/pending/revoked）→ 注册表 peer。
+func (n *Node) ResolveNodeID(selector string) (string, error) {
+	selector = strings.TrimSpace(selector)
+	if selector == "" {
+		return "", fmt.Errorf("缺少节点选择器")
+	}
+	if selector == n.self.ID || selector == n.self.Name {
+		return n.self.ID, nil
+	}
+	if id, err := n.pairs.resolve(selector); err == nil {
+		return id, nil
+	}
+	seen := map[string]bool{}
+	var hits []string
+	for _, p := range n.reg.List() {
+		if p.ID == "" || seen[p.ID] {
+			continue
+		}
+		if p.ID == selector || strings.HasPrefix(p.ID, selector) || p.Name == selector || (p.Name != "" && strings.HasPrefix(p.Name, selector)) {
+			seen[p.ID] = true
+			hits = append(hits, p.ID)
+		}
+	}
+	switch len(hits) {
+	case 1:
+		return hits[0], nil
+	case 0:
+		return "", fmt.Errorf("未知节点 %q（mesh status / mesh pair 查看）", selector)
+	default:
+		return "", fmt.Errorf("节点选择器 %q 歧义（%d 个候选，请用完整 ID）", selector, len(hits))
+	}
+}
+
+// ResolvePeerID: 同 ResolveNodeID，但接受任意完整的 8 位十六进制节点 ID
+// （尚未连过线的节点也要能预先授权/撤销）。
+func (n *Node) ResolvePeerID(selector string) (string, error) {
+	if id, err := n.ResolveNodeID(selector); err == nil {
+		return id, nil
+	}
+	selector = strings.TrimSpace(selector)
+	if isFullNodeID(selector) {
+		return strings.ToLower(selector), nil
+	}
+	return "", fmt.Errorf("未知节点 %q（mesh status / mesh pair 查看，或直接用 8 位节点 ID）", selector)
+}
+
+func isFullNodeID(s string) bool {
+	if len(s) != 8 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
 // ApprovePeer / RevokePeer: 授权/撤销（选择器 = id 前缀/名字）。撤销立即
 // 断开该 peer 的活动连接——闸门只拦新帧，老连接必须掐掉才即时生效。
-func (n *Node) ApprovePeer(selector string) (string, error) { return n.pairs.Approve(selector) }
+func (n *Node) ApprovePeer(selector string, access ...string) (string, error) {
+	id, err := n.pairs.resolve(selector)
+	if err != nil {
+		return "", err
+	}
+	return n.ApprovePeerID(id, access...)
+}
+
+// newPeerAccess: 新批准 peer 的默认接入级别。配置默认 ro（最小权限）；
+// Options 未设置（库/测试直用）时保持历史 rw 行为。
+func (n *Node) newPeerAccess() string {
+	if n.opt.NewPeerAccess == "ro" {
+		return "ro"
+	}
+	return "rw"
+}
+
+// autoApproveAccess: auto_approve 时授予的级别；未单配则跟随 newPeerAccess。
+func (n *Node) autoApproveAccess() string {
+	switch n.opt.AutoApproveAccess {
+	case "ro", "rw":
+		return n.opt.AutoApproveAccess
+	}
+	return n.newPeerAccess()
+}
 func (n *Node) RevokePeer(selector string) (string, error) {
 	id, err := n.pairs.Revoke(selector)
 	if err != nil {
@@ -233,6 +329,30 @@ func (n *Node) RevokePeer(selector string) (string, error) {
 	}
 	n.dropPeerConns(id)
 	return id, nil
+}
+
+// ApprovePeerID / RevokePeerID: 按完整 ID 操作（不要求该 peer 已在表里）。
+func (n *Node) ApprovePeerID(id string, access ...string) (string, error) {
+	acc := ""
+	if len(access) > 0 {
+		acc = access[0]
+	}
+	if acc == "" {
+		// 只对"首次批准"应用默认值：已有 rw 的 peer 不应被无参重批降为 ro。
+		// 默认 rw 时保持空字段（历史语义；ro 才是需要显式记录的收紧）。
+		if _, ok := n.pairs.Entry(id); !ok && n.newPeerAccess() == "ro" {
+			acc = "ro"
+		}
+	}
+	return n.pairs.ApproveID(id, acc)
+}
+func (n *Node) RevokePeerID(id string) (string, error) {
+	sid, err := n.pairs.RevokeID(id)
+	if err != nil {
+		return "", err
+	}
+	n.dropPeerConns(sid)
+	return sid, nil
 }
 
 // gateMessage: Call 侧的快速失败提示——对端明确未授权本节点时不必白拨。

@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- feat(mesh): **最高权限节点（authority）**——全网 pin 一个 Ed25519 公钥
+  （`mesh_authority_pubkey`，单值字段；私钥只在 authority 节点
+  `mesh_authority_key_file`）。authority 签名的策略带单调 `epoch`，可批准/
+  撤销**任意节点之间**的配对；策略帧先于配对闸门处理（能引导未配对节点），
+  节点验签后只执行涉及自己的动作，旧 epoch 拒绝并持久化。新增
+  `mesh authority init|status|grant|revoke|push|export|apply`。
+- feat(mesh): **Web 配对中心**——面板新增 mesh 视图：节点矩阵（双向授权、
+  接入级别、延迟）、待授权队列（批准时选取 ro/rw）、authority 策略控制台
+  （仅 authority 节点）、一次性配对码生成/认领。
+- feat(mesh): **一次性配对码**——`mesh code` / `mesh claim`：8 位码、
+  5 分钟、单次、限 5 次尝试，两台机器各操作一次即双向批准；信道仍由
+  `mesh_key` 加密。
+- feat(mesh): **按 peer 的接入级别**——配对条目可单独设 `ro`/`rw`
+  （`mesh approve <id> --access ro`），节点级 `mesh_access` 仍是上限；
+  入站请求/上传/隧道都按该 peer 的实际级别判定。
+- feat(mesh): **最小权限默认**——新批准 peer 默认只读（`mesh_new_peer_access: ro`），
+  `mesh_auto_approve` 的授予级别可用 `mesh_auto_approve_access` 单独收窄；显式
+  `--access rw` 才放开写权限，已有 peer 无参重批不降级。
+- feat(web): `mesh-admin` 控制命令返回配对表、authority 状态与本机身份；
+  `peer_authed_known` 区分“对端未批准”与“未知”。
+
 ## 0.3.0 - 2026-12-09
 
 - feat(web): **交互重构——总览/问题中心、设备管理与批量调试、单体详情、使用引导**。

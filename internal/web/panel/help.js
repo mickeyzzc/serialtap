@@ -4,13 +4,14 @@ import { $, t } from "./core.js";
 
 function helpHTML(){
   const h = [];
-  h.push(`<h3>${t("四个页面")}</h3>`);
-  h.push(`<p>${t("打开即落在总览页：先看有没有问题，再进设备或日志干活。顶部导航随时切换，hash 可直达：")}<code>#overview</code> <code>#devices</code> <code>#logs</code> <code>#wave</code></p>`);
+  h.push(`<h3>${t("五个页面")}</h3>`);
+  h.push(`<p>${t("打开即落在总览页：先看有没有问题，再进设备或日志干活。顶部导航随时切换，hash 可直达：")}<code>#overview</code> <code>#devices</code> <code>#logs</code> <code>#wave</code> <code>#mesh</code></p>`);
   h.push(`<table><tr><th>${t("页面")}</th><th>${t("干什么")}</th></tr>
     <tr><td><b>${t("总览")}</b></td><td>${t("问题中心（守护/设备/mesh/事件聚合，每条带证据与动作）、健康 KPI、事件时间线、mesh 拓扑、运行配置、快速上手清单。")}</td></tr>
     <tr><td><b>${t("设备")}</b></td><td>${t("设备表（搜索/状态筛选/勾选）+ 批量操作栏（刷机/暂停/恢复/软重连/让口/代理/USB 重置/导出）+ 单体调试详情（身份事实、实时日志、全套单机动作）。")}</td></tr>
     <tr><td><b>${t("日志")}</b></td><td>${t("多机同时看日志：并排（每台一个窗格）或合并（按时间交织，每台保底配额防刷屏）。窗格头可直接暂停/恢复、软重连、刷机、看波形；搜索/正则在全部设备上生效。")}</td></tr>
     <tr><td><b>${t("波形")}</b></td><td>${t("多机网格每台一块实时示波器；单机大图可冻结、悬停读值、高级提取与导出 CSV。")}</td></tr>
+    <tr><td><b>mesh</b></td><td>${t("配对与权限中心：双向授权矩阵、待授权队列、接入级别（只读/可写）、最高权限节点的策略控制台与一次性配对码。")}</td></tr>
     </table>`);
 
   h.push(`<h3>${t("首次安装")}</h3>`);
@@ -35,7 +36,7 @@ function helpHTML(){
 
   h.push(`<h3>${t("键盘快捷键")}</h3>`);
   h.push(`<table><tr><th>${t("键")}</th><th>${t("作用")}</th></tr>
-    <tr><td><code>1</code> <code>2</code> <code>3</code> <code>4</code></td><td>${t("切换 总览 / 设备 / 日志 / 波形")}</td></tr>
+    <tr><td><code>1</code> <code>2</code> <code>3</code> <code>4</code> <code>5</code></td><td>${t("切换 总览 / 设备 / 日志 / 波形 / mesh")}</td></tr>
     <tr><td><code>/</code></td><td>${t("聚焦日志搜索（自动切到日志页）")}</td></tr>
     <tr><td><code>c</code></td><td>${t("打开/关闭配置速览")}</td></tr>
     <tr><td><code>F</code></td><td>${t("波形大图冻结/恢复")}</td></tr>

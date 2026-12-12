@@ -169,6 +169,10 @@ loginctl enable-linger "$USER"
   双向被静默拦截。
 - 路由器 **AP/客户端隔离**会掐断一切站点间流量、mesh 整体不可用；若两机
   间路由仍通，两边都配 `mesh_peers` 静态种子兜底。
+- **最高权限节点**：私钥默认 `~/.config/serialtap/mesh-authority.key`（0600），
+  只放在 authority 那一台；不要放日志根目录或同步盘。Windows 上确认文件 ACL
+  仅当前用户可读。其余节点只配 `mesh_authority_pubkey`（全网同一个值）。
+  私钥等同 `mesh_key` 级别的敏感凭据，备份要加密。
 
 ## 故障排查
 

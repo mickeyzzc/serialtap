@@ -39,14 +39,18 @@ type Config struct {
 	WebAddr         string            `json:"web_addr"`          // Web 观测面板监听地址（空 = 默认 127.0.0.1:8801；"off" = 关闭）
 
 	// —— mesh：多台 PC 上的 serialtap 在局域网内互发现、互管理（默认关）——
-	MeshEnabled     bool     `json:"mesh_enabled"`      // 总开关。开启后监听 mesh_port（TCP 控制信道 + UDP beacon 同号）
-	MeshName        string   `json:"mesh_name"`         // 节点名（默认 hostname；node id 另有随机身份兜底防撞名）
-	MeshPort        int      `json:"mesh_port"`         // mesh 端口（TCP 加密信道 + UDP 广播 beacon 同号，默认 8802）
-	MeshKey         string   `json:"mesh_key"`          // 预共享密钥口令。所有互管 PC 配同一值；beacon 只带 HMAC 指纹不带密钥
-	MeshAccess      string   `json:"mesh_access"`       // 本节点接入权限："" / "rw" = 可写（默认，全权）；"ro" = 只读（远端仅能读状态/日志/身份，写命令与数据隧道全拒）
-	MeshAnnounceS   int      `json:"mesh_announce_s"`   // beacon 广播间隔秒（默认 5；peer 超 3 个间隔未见即摘除）
-	MeshPeers       []string `json:"mesh_peers"`        // 静态种子 peer（"host:port"，广播被 AP 隔离/跨网段时的兜底）
-	MeshAutoApprove bool     `json:"mesh_auto_approve"` // 配对自动批准（false=同密钥节点敲门后须 mesh approve 才放行；true=回到 PSK-only 行为）
+	MeshEnabled           bool     `json:"mesh_enabled"`             // 总开关。开启后监听 mesh_port（TCP 控制信道 + UDP beacon 同号）
+	MeshName              string   `json:"mesh_name"`                // 节点名（默认 hostname；node id 另有随机身份兜底防撞名）
+	MeshPort              int      `json:"mesh_port"`                // mesh 端口（TCP 加密信道 + UDP 广播 beacon 同号，默认 8802）
+	MeshKey               string   `json:"mesh_key"`                 // 预共享密钥口令。所有互管 PC 配同一值；beacon 只带 HMAC 指纹不带密钥
+	MeshAccess            string   `json:"mesh_access"`              // 本节点接入权限："" / "rw" = 可写（默认，全权）；"ro" = 只读（远端仅能读状态/日志/身份，写命令与数据隧道全拒）
+	MeshAnnounceS         int      `json:"mesh_announce_s"`          // beacon 广播间隔秒（默认 5；peer 超 3 个间隔未见即摘除）
+	MeshPeers             []string `json:"mesh_peers"`               // 静态种子 peer（"host:port"，广播被 AP 隔离/跨网段时的兜底）
+	MeshAutoApprove       bool     `json:"mesh_auto_approve"`        // 配对自动批准（false=同密钥节点敲门后须 mesh approve 才放行；true=回到 PSK-only 行为）
+	MeshAuthorityPubKey   string   `json:"mesh_authority_pubkey"`    // 最高权限节点（authority）Ed25519 公钥（base64）。全网唯一单值 pin；空 = 未启用
+	MeshAuthorityKeyFile  string   `json:"mesh_authority_key_file"`  // 仅 authority 节点：私钥文件路径（0600）；其余节点留空
+	MeshNewPeerAccess     string   `json:"mesh_new_peer_access"`     // 新批准 peer 的默认接入级别：ro（默认，最小权限）/ rw；显式 --access 覆盖
+	MeshAutoApproveAccess string   `json:"mesh_auto_approve_access"` // auto_approve 时授予的接入级别：空 = 跟随 mesh_new_peer_access
 
 	// Warnings: 加载期告警（未知键等），非配置项。调用方（cli）负责展示。
 	Warnings []string `json:"-"`
@@ -82,18 +86,19 @@ type SinkConfig struct {
 
 func DefaultConfig() Config {
 	return Config{
-		Root:          "logs",
-		Baud:          115200,
-		PollMs:        1000,
-		SilentReopenS: 0, // 静默看门狗默认关：见 config 字段注释
-		ReopenMinS:    5,
-		ReopenMaxS:    60,
-		RotateMB:      64,
-		RetentionDays: 14,
-		FlashTimeoutS: 600, // 10 分钟兜底；注意：LoadConfig 不回填此字段，显式 0 = 不限时
-		WebAddr:       "127.0.0.1:8801",
-		MeshPort:      8802,
-		MeshAnnounceS: 5,
+		Root:              "logs",
+		Baud:              115200,
+		PollMs:            1000,
+		SilentReopenS:     0, // 静默看门狗默认关：见 config 字段注释
+		ReopenMinS:        5,
+		ReopenMaxS:        60,
+		RotateMB:          64,
+		RetentionDays:     14,
+		FlashTimeoutS:     600, // 10 分钟兜底；注意：LoadConfig 不回填此字段，显式 0 = 不限时
+		WebAddr:           "127.0.0.1:8801",
+		MeshPort:          8802,
+		MeshAnnounceS:     5,
+		MeshNewPeerAccess: "ro",
 	}
 }
 
@@ -170,6 +175,9 @@ func LoadConfig(path string) (Config, error) {
 	}
 	if cfg.MeshAnnounceS == 0 {
 		cfg.MeshAnnounceS = def.MeshAnnounceS
+	}
+	if cfg.MeshNewPeerAccess == "" {
+		cfg.MeshNewPeerAccess = def.MeshNewPeerAccess
 	}
 	return cfg, nil
 }

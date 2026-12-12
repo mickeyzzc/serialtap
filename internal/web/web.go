@@ -856,7 +856,7 @@ func (s *Server) handleCmd(w http.ResponseWriter, r *http.Request) {
 	}
 	switch req.Cmd {
 	case "status", "pause", "resume", "proxy", "release", "reopen", "reset", "facts",
-		"mesh-pair", "mesh-approve", "mesh-revoke":
+		"mesh-pair", "mesh-approve", "mesh-revoke", "mesh-admin", "mesh-authority", "mesh-code", "mesh-claim":
 	default:
 		http.Error(w, "cmd not allowed from web (use CLI): "+req.Cmd, http.StatusBadRequest)
 		return
